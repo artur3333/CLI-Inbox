@@ -1,5 +1,7 @@
 import os
 import sys
+import email.utils
+from datetime import datetime
 
 def print_success(message):
     print(f"\033[92m{message}\033[0m")  # green
@@ -19,3 +21,13 @@ def clear():
         os.system("cls")
     else:
         os.system("clear")
+
+
+def format_date(date):
+    parsed = email.utils.parsedate_to_datetime(date)
+    now = datetime.now(parsed.tzinfo)
+
+    if parsed.date() == now.date():
+        return parsed.strftime("%H:%M")
+
+    return parsed.strftime("%b-%d")

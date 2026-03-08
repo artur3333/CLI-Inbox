@@ -4,6 +4,7 @@ import getpass
 
 import auth
 import mail
+import ui
 import utils
 from utils import print_info, print_error, print_success, clear
 
@@ -13,6 +14,7 @@ def help_message():
 Available commands:
     inbox           -> Fetch and display emails in the inbox
     help            -> Show this help message
+    view <email_id> -> View the full content of an email by its ID
     exit, quit      -> Exit the application
 """)
 
@@ -25,11 +27,8 @@ def load_inbox():
     
     print_info("Fetching emails...")
     current_emails = mail.get_inbox(connection)
-
-    print(f"{'ID':<5} {'From':<30} {'Subject':<50} {'Date'}")
-    print("-" * 130)
-    for email in current_emails:
-        print(f"{email['id']:<5} {email['from'][:30]:<30} {email['subject'][:50]:<50} {email['date']}")
+    
+    ui.print_inbox(current_emails)
 
 
 def parse_command(input_command):
@@ -54,6 +53,26 @@ def execute_command(command, args):
 
     elif command == "inbox":
         load_inbox()
+
+    elif command == "view":
+        if len(args) != 1:
+            print_error("Usage: view <email_id>")
+            return True
+        
+        try:
+            email_id = int(args[0])
+
+        except ValueError:
+            print_error("Email ID must be a number.")
+            return True
+        
+        try:
+            email_data = mail.get_email(connection, str(email_id))
+
+            ui.print_email(email_data)
+
+        except Exception as e:
+            print_error(f"Error email: {str(e)}")
 
     else:
         print_error(f"Unknown command: {command}")
