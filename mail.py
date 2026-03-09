@@ -1,12 +1,22 @@
 import imaplib
+import smtplib
 import email
+
 from email.header import decode_header
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+
+from utils import print_error, print_info
+
 
 
 def connect(email, password):
     connection = imaplib.IMAP4_SSL("imap.gmail.com", 993)
 
     connection.login(email, password)
+    connection.user = email
+    connection.password = password
+
     return connection
 
 
@@ -101,3 +111,31 @@ def get_email(connection, email_id):
     }
 
     return email_data
+
+
+def send_email(connection, to, subject, body, reply_to=None):
+    try:
+        message = MIMEMultipart()
+        message["From"] = connection.user
+        message["To"] = to
+        message["Subject"] = subject
+
+        if reply_to:
+            message["In-Reply-To"] = reply_to
+            message["References"] = reply_to
+
+        message.attach(MIMEText(body, "plain"))
+
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+            server.login(connection.user, connection.password)
+            server.send_message(message)
+            return True
+
+    except smtplib.SMTPRecipientsRefused:
+        print_error(f"Invalid recipient email address: {to}")
+        return False
+    
+    except Exception as e:
+        print_error(f"Failed to send email: {str(e)}")
+        return False
+        
