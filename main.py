@@ -16,21 +16,27 @@ Available commands:
     view <email_id>  -> View the full content of an email by its ID
     write            -> Compose and send a new email
     reply <email_id> -> Reply to an email by its ID
+    label <label>    -> Switch to a different label
     help             -> Show this help message
     exit, quit       -> Exit the application
 """)
 
 
 connection = None
+
 current_emails = []
+
+current_labels = []
+current_label = "INBOX"
+
 
 def load_inbox():
     global current_emails
     
     print_info("Fetching emails...")
-    current_emails = mail.get_inbox(connection)
+    current_emails = mail.get_inbox(connection, current_label)
     
-    ui.print_inbox(current_emails)
+    ui.print_inbox(current_emails, current_label, current_labels)
 
 
 def parse_command(input_command):
@@ -46,6 +52,9 @@ def parse_command(input_command):
 
 
 def execute_command(command, args):
+    global current_labels
+    global current_label
+    
     if command == "exit" or command == "quit":
         clear()
         print_info("Goodbye!")
@@ -78,12 +87,55 @@ def execute_command(command, args):
         try:
             clear()
 
-            email_data = mail.get_email(connection, str(email_id))
+            email_data = mail.get_email(connection, str(email_id), current_label)
+
+            if email_data is None:
+                print_error(f"Email with ID {email_id} not found.")
+                return True
+            
+            mail.mark_as_read(connection, str(email_id), current_label)
 
             ui.print_email(email_data)
 
         except Exception as e:
             print_error(f"Error email: {str(e)}")
+
+
+    # elif command == "labels":
+    #     clear()
+
+    #     labels = mail.get_labels(connection)
+    #     ui.print_labels(labels)
+
+    
+    elif command == "label":
+        if len(args) < 1:
+            clear()
+            print_error("Usage: label <label>")
+            return True
+        
+        label_name = " ".join(args)
+
+        clear()
+
+        if label_name.isdigit():
+            index = int(label_name) - 1
+
+            if index >= 0 and index < len(current_labels):
+                current_label = current_labels[index]["name"]
+            else:
+                print_error("Invalid label")
+                return True
+            
+        else:
+            label_name = " ".join(args)
+
+            for la in current_labels:
+                if la["display"].lower() == label_name.lower():
+                    current_label = la["name"]
+                    break
+
+        load_inbox()
 
 
     elif command == "write":
@@ -123,7 +175,7 @@ def execute_command(command, args):
         try:
             clear()
 
-            email_data = mail.get_email(connection, str(email_id))
+            email_data = mail.get_email(connection, str(email_id), current_label)
 
             reply_to = email_data["from"]
             reply_subject = f"Re: {email_data['subject']}"
@@ -142,7 +194,7 @@ def execute_command(command, args):
                 print_info("Email discarded.")
 
             else:
-                success = mail.send_email(connection, to, subject, body, reply_to=email_data["id"])
+                success = mail.send_email(connection, to, subject, body, reply_to=email_data["message_id"], parents=email_data["references"] )
                 if success:
                     print_success("Email sent!")
 
@@ -159,6 +211,7 @@ def execute_command(command, args):
 
 def main():
     global connection
+    global current_labels
 
     clear()
 
@@ -179,6 +232,8 @@ def main():
     except Exception as e:
         print_error(f"Failed to connect: {str(e)}")
         return
+    
+    current_labels = mail.get_labels(connection)
     
     load_inbox()
 

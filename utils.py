@@ -23,12 +23,6 @@ def clear():
         os.system("clear")
 
 
-def truncate(text, max_length):
-    if len(text) <= max_length:
-        return text
-    
-    return text[:max_length - 3] + "..."
-
 def format_date(date):
     parsed = email.utils.parsedate_to_datetime(date)
     now = datetime.now(parsed.tzinfo)

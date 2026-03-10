@@ -1,10 +1,11 @@
-import email.utils
+import shutil
 from datetime import datetime
 
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
 from rich.rule import Rule
+from rich.text import Text
 
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.widgets import TextArea
@@ -12,42 +13,61 @@ from prompt_toolkit.layout import Layout
 from prompt_toolkit.styles import Style
 from prompt_toolkit.application import Application
 
-from utils import format_date, truncate
+from utils import format_date
 
 console = Console()
 
 
-def print_inbox(emails):
+def print_inbox(emails, label="INBOX", labels=None):
+    terminal_width = shutil.get_terminal_size().columns
+
+    if terminal_width >= 80:
+        row = Text(" ")
+    
+        for la in labels:
+            if la["name"] == label or la["display"] == label:
+                row.append(f" {la["display"]} ", style="reverse bold cyan")
+            else:
+                row.append(f" {la["display"]} ", style="dim")
+
+            row.append(" ")
+
+        console.print(Panel(row, title="Labels", border_style="white"))
+
+
     table = Table(show_header=True, header_style="bold cyan", expand=True, padding=(0, 1))
 
     table.add_column("ID", style="dim", width=4, justify="right")
-    table.add_column("From", ratio=1, overflow="ellipsis")
-    table.add_column("Subject", ratio=3, overflow="ellipsis")
+    table.add_column("From", ratio=1, overflow="ellipsis", no_wrap=True)
+    table.add_column("Subject", ratio=3, overflow="ellipsis", no_wrap=True)
     table.add_column("Date", width=7, justify="right", style="dim")
 
     for mail in emails:
         from_header = mail["from"]
         if "<" in from_header:
             from_header = from_header.split("<")[0].strip().strip('"')
-        
-        from_header = truncate(from_header, 23)
 
         subject_header = mail["subject"] or ""
-        subject_header = truncate(subject_header, 60)
+        subject_header = " ".join(subject_header.splitlines()).strip()
 
         date_header = format_date(mail["date"])
 
-        table.add_row(mail["id"], from_header, subject_header, date_header)
+        is_read = "\\Seen" in mail["flags"]
+        if not is_read:
+            table.add_row(f"[bold]{mail['id']}[/]", f"[bold]{from_header}[/]", f"[bold]{subject_header}[/]", f"[bold]{date_header}[/]")
+        else:
+            table.add_row(mail["id"], from_header, subject_header, date_header)
 
-    console.print(Panel(table, title="Inbox", border_style="red"))
+    console.print(Panel(table, title=label, border_style="red"))
 
 
 def print_email(mail):
-    from_header = f"From: {mail['from']}\n"
-    to_header = f"To: {mail['to']}\n"
-    id_header = f"ID: {mail['id']}\n\n"
-    date_header = f"Date: {mail['date']}\n"
-    subject_header = f"Subject: {mail['subject']}"
+    from_header = f"[bold]From:[/bold] {mail['from']}\n"
+    to_header = f"[bold]To:[/bold] {mail['to']}\n"
+    id_header = f"[bold]ID:[/bold] {mail['id']}\n\n"
+    date_header = f"[bold]Date:[/bold] {mail['date']}\n"
+    subject_header = f"[bold]Subject:[/bold] {mail['subject']}"
+    subject_header = " ".join(subject_header.splitlines()).strip()
 
     console.print(Panel(from_header + to_header + id_header + date_header + subject_header, border_style="cyan"))
 
@@ -155,3 +175,15 @@ def confirm_send(to, subject, body):
         return True
     else:
         return False
+    
+
+def print_labels(labels):
+    table = Table(show_header=True, header_style="bold cyan", expand=True, padding=(0, 2))
+
+    table.add_column("#", style="dim", width=4, justify="right")
+    table.add_column("Label")
+
+    for name in labels:
+        table.add_row(name)
+
+    console.print(Panel(table, title="Labels", border_style="white"))

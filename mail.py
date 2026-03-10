@@ -38,8 +38,17 @@ def clean_mail(string):
     return result
 
 
-def get_inbox(connection):
-    connection.select("inbox")
+def get_inbox(connection, label="INBOX"):
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    result, _ = connection.select(without_spaces)
+
+    if result != "OK":
+        print_error(f"Failed: {label}")
+        return []
 
     result, data = connection.search(None, "ALL")
 
@@ -59,7 +68,8 @@ def get_inbox(connection):
 
         if not data or not data[0] or not data[0][1]:
             continue
-
+        
+        header_flags = data[0][0]
         header_data = data[0][1]
         message = email.message_from_bytes(header_data)
 
@@ -68,12 +78,20 @@ def get_inbox(connection):
             "from": clean_mail(message["From"]),
             "subject": clean_mail(message["Subject"] or ""),
             "date": message["Date"],
+            "flags": header_flags.decode()
         })
 
     return emails
     
 
-def get_email(connection, email_id):
+def get_email(connection, email_id, label="INBOX"):
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    connection.select(without_spaces)
+    
     result, data = connection.fetch(email_id, "RFC822")
 
     if result != "OK":
@@ -103,6 +121,8 @@ def get_email(connection, email_id):
 
     email_data = {
         "id": email_id,
+        "message_id": message["Message-ID"],
+        "references": message["References"],
         "subject": clean_mail(message["Subject"] or ""),
         "from": clean_mail(message["From"]),
         "to": clean_mail(message["To"]),
@@ -113,7 +133,7 @@ def get_email(connection, email_id):
     return email_data
 
 
-def send_email(connection, to, subject, body, reply_to=None):
+def send_email(connection, to, subject, body, reply_to=None, parents=""):
     try:
         message = MIMEMultipart()
         message["From"] = connection.user
@@ -121,8 +141,13 @@ def send_email(connection, to, subject, body, reply_to=None):
         message["Subject"] = subject
 
         if reply_to:
+            if not reply_to.startswith("<") and not reply_to.endswith(">"):
+                reply_to = f"<{reply_to}>"
+
             message["In-Reply-To"] = reply_to
-            message["References"] = reply_to
+
+            full_references = f"{parents} {reply_to}".strip()
+            message["References"] = full_references
 
         message.attach(MIMEText(body, "plain"))
 
@@ -138,4 +163,36 @@ def send_email(connection, to, subject, body, reply_to=None):
     except Exception as e:
         print_error(f"Failed to send email: {str(e)}")
         return False
+
+
+def get_labels(connection):
+    result, data = connection.list()
+
+    labels = []
+    if result == "OK":
+        for item in data:
+            parts = item.decode().split(' "/" ')
+            if len(parts) == 2:
+                label = parts[1].strip('"')
+                name = label
+
+                if name == "[Gmail]":
+                    continue
+                
+                if name.startswith("[Gmail]/"):
+                    name = label[len("[Gmail]/"):]
+
+                labels.append({"name": label, "display": name})
+
+    return labels
+
+
+def mark_as_read(connection, email_id, label="INBOX"):
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    connection.select(without_spaces)
+    connection.store(email_id, "+FLAGS", "\\Seen")
         
