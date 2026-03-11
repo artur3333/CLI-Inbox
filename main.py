@@ -17,6 +17,7 @@ Available commands:
     write            -> Compose and send a new email
     reply <email_id> -> Reply to an email by its ID
     label <label>    -> Switch to a different label
+    search <query>   -> Search emails
     help             -> Show this help message
     exit, quit       -> Exit the application
 """)
@@ -54,6 +55,7 @@ def parse_command(input_command):
 def execute_command(command, args):
     global current_labels
     global current_label
+    global current_emails
     
     if command == "exit" or command == "quit":
         clear()
@@ -73,7 +75,6 @@ def execute_command(command, args):
 
     elif command == "view":
         if len(args) != 1:
-            clear()
             print_error("Usage: view <email_id>")
             return True
         
@@ -110,7 +111,6 @@ def execute_command(command, args):
     
     elif command == "label":
         if len(args) < 1:
-            clear()
             print_error("Usage: label <label>")
             return True
         
@@ -201,6 +201,25 @@ def execute_command(command, args):
         except Exception as e:
             print_error(f"Error replying to email: {str(e)}")
 
+
+    elif command == "search":
+        if len(args) < 1:
+            print_error("Usage: search <query>")
+            return True
+        
+        query = " ".join(args)
+        
+        clear()
+        print_info(f"Searching for '{query}'...")
+
+        try:
+            results = mail.search_emails(connection, query, current_label)
+
+            current_emails = results
+            ui.print_search_inbox(results, query, current_label, current_labels)
+
+        except Exception as e:
+            print_error(f"Error searching emails: {str(e)}")
         
 
     else:

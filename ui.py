@@ -21,20 +21,6 @@ console = Console()
 def print_inbox(emails, label="INBOX", labels=None):
     terminal_width = shutil.get_terminal_size().columns
 
-    if terminal_width >= 80:
-        row = Text(" ")
-    
-        for la in labels:
-            if la["name"] == label or la["display"] == label:
-                row.append(f" {la["display"]} ", style="reverse bold cyan")
-            else:
-                row.append(f" {la["display"]} ", style="dim")
-
-            row.append(" ")
-
-        console.print(Panel(row, title="Labels", border_style="white"))
-
-
     table = Table(show_header=True, header_style="bold cyan", expand=True, padding=(0, 1))
 
     table.add_column("ID", style="dim", width=4, justify="right")
@@ -58,7 +44,26 @@ def print_inbox(emails, label="INBOX", labels=None):
         else:
             table.add_row(mail["id"], from_header, subject_header, date_header)
 
-    console.print(Panel(table, title=label, border_style="red"))
+    if terminal_width >= 80:
+        sidebar = Table(show_header=False, box=None, expand=True, padding=(0, 1))
+        sidebar.add_column("label", no_wrap=True, overflow="ellipsis")
+
+        for la in labels:
+            if la["name"] == label or la["display"] == label:
+                sidebar.add_row(f"[reverse bold cyan]{la['display']}[/]")
+
+            else:
+                sidebar.add_row(la["display"])
+
+        layout = Table.grid(expand=True)
+        layout.add_column(width=22)
+        layout.add_column(ratio=1)
+        layout.add_row(Panel(sidebar, title="Labels", border_style="white"), Panel(table, title=label, border_style="red"))
+        
+        console.print(layout)
+
+    else:
+        console.print(Panel(table, title=label, border_style="red"))
 
 
 def print_email(mail):
@@ -177,13 +182,9 @@ def confirm_send(to, subject, body):
         return False
     
 
-def print_labels(labels):
-    table = Table(show_header=True, header_style="bold cyan", expand=True, padding=(0, 2))
-
-    table.add_column("#", style="dim", width=4, justify="right")
-    table.add_column("Label")
-
-    for name in labels:
-        table.add_row(name)
-
-    console.print(Panel(table, title="Labels", border_style="white"))
+def print_search_inbox(emails, query, label="INBOX", labels=None):
+    if not emails:
+        console.print(Panel(f"No results found for '{query}' in {label}.", border_style="red"))
+        return
+    
+    print_inbox(emails, label=label, labels=labels)

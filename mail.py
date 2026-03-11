@@ -195,4 +195,45 @@ def mark_as_read(connection, email_id, label="INBOX"):
 
     connection.select(without_spaces)
     connection.store(email_id, "+FLAGS", "\\Seen")
-        
+
+
+def search_emails(connection, query, label="INBOX"):
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    connection.select(without_spaces)
+
+    result, data = connection.search(None, f'X-GM-RAW "{query}"')
+
+    ids = data[0].split()
+    if not ids:
+        return []
+
+    ids = ids[-20:]
+    ids.reverse()
+
+    emails = []
+    for id in ids:
+        result, data = connection.fetch(id, "(FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
+
+        if result != "OK":
+            continue
+
+        if not data or not data[0] or not data[0][1]:
+            continue
+
+        header_flags = data[0][0]
+        header_data = data[0][1]
+        message = email.message_from_bytes(header_data)
+
+        emails.append({
+            "id": id.decode(),
+            "from": clean_mail(message["From"]),
+            "subject": clean_mail(message["Subject"] or ""),
+            "date": message["Date"],
+            "flags": header_flags.decode()
+        })
+
+    return emails
