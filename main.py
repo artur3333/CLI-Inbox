@@ -12,15 +12,23 @@ from utils import print_info, print_error, print_success, clear
 def help_message():
     print("""
 Available commands:
-    inbox            -> Fetch and display emails in the inbox
-    view <email_id>  -> View the full content of an email by its ID
-    write            -> Compose and send a new email
-    reply <email_id> -> Reply to an email by its ID
-    label <label>    -> Switch to a different label
-    search <query>   -> Search emails
-    help             -> Show this help message
-    exit, quit       -> Exit the application
-""")
+    inbox                -> Fetch and display emails in the inbox
+    view <email_id>      -> View the full content of an email by its ID
+    next                 -> View the next page
+    prev                 -> View the previous page
+    page <page_number>   -> Change to a specific page
+    write                -> Compose and send a new email
+    reply <email_id>     -> Reply to an email by its ID
+    label <label>        -> Switch to a different label
+    search <query>       -> Search emails
+    star <email_id>      -> Star an email by its ID
+    unstar <email_id>    -> Unstar an email by its ID
+    unread <email_id>    -> Mark an email as unread by its ID
+    delete <email_id>    -> Delete an email by its ID
+    archive <email_id>   -> Archive an email by its ID
+    help                 -> Show this help message
+    exit, quit           -> Exit the application
+    """)
 
 
 connection = None
@@ -29,15 +37,23 @@ current_emails = []
 
 current_labels = []
 current_label = "INBOX"
+default_labels = {}
+
+current_page = 1
+total_pages = 1
 
 
 def load_inbox():
     global current_emails
+    global total_pages
     
     print_info("Fetching emails...")
-    current_emails = mail.get_inbox(connection, current_label)
+    current_emails = mail.get_inbox(connection, current_label, current_page)
+    total_pages = mail.get_total_pages(connection, current_label)
+
+    is_sent_label = current_label == default_labels["sent"]
     
-    ui.print_inbox(current_emails, current_label, current_labels)
+    ui.print_inbox(current_emails, current_label, current_labels, current_page, total_pages, is_sent=is_sent_label)
 
 
 def parse_command(input_command):
@@ -56,6 +72,7 @@ def execute_command(command, args):
     global current_labels
     global current_label
     global current_emails
+    global current_page, total_pages
     
     if command == "exit" or command == "quit":
         clear()
@@ -70,6 +87,51 @@ def execute_command(command, args):
 
     elif command == "inbox":
         clear()
+
+        current_page = 1
+        load_inbox()
+
+
+    elif command == "next":
+        if current_page >= total_pages:
+            print_info("This is the last page")
+            return True
+        
+        clear()
+
+        current_page += 1
+        load_inbox()
+
+
+    elif command == "prev":
+        if current_page <= 1:
+            print_info("This is the first page")
+            return True
+        
+        clear()
+
+        current_page -= 1
+        load_inbox()
+
+
+    elif command == "page":
+        if len(args) != 1:
+            print_error("Usage: page <page_number>")
+            return True
+        
+        try:
+            page_number = int(args[0])
+        except ValueError:
+            print_error("Page number must be a number.")
+            return True
+        
+        if page_number < 1 or page_number > total_pages:
+            print_error(f"You have only {total_pages} pages.")
+            return True
+        
+        clear()
+
+        current_page = page_number
         load_inbox()
 
 
@@ -100,13 +162,6 @@ def execute_command(command, args):
 
         except Exception as e:
             print_error(f"Error email: {str(e)}")
-
-
-    # elif command == "labels":
-    #     clear()
-
-    #     labels = mail.get_labels(connection)
-    #     ui.print_labels(labels)
 
     
     elif command == "label":
@@ -220,7 +275,102 @@ def execute_command(command, args):
 
         except Exception as e:
             print_error(f"Error searching emails: {str(e)}")
+
+
+    elif command == "star":
+        if len(args) != 1:
+            print_error("Usage: star <email_id>")
+            return True
         
+        try:
+            email_id = int(args[0])
+        except ValueError:
+            print_error("Email ID must be a number.")
+            return True
+        
+        try:
+            mail.star_email(connection, str(email_id), current_label)
+            print_success(f"Email {email_id} starred.")
+
+        except Exception as e:
+            print_error(f"Error starring email: {str(e)}")
+
+    
+    elif command == "unstar":
+        if len(args) != 1:
+            print_error("Usage: unstar <email_id>")
+            return True
+        
+        try:
+            email_id = int(args[0])
+        except ValueError:
+            print_error("Email ID must be a number.")
+            return True
+        
+        try:
+            mail.unstar_email(connection, str(email_id), current_label)
+            print_success(f"Email {email_id} unstarred.")
+
+        except Exception as e:
+            print_error(f"Error unstarring email: {str(e)}")
+
+        
+    elif command == "unread":
+        if len(args) != 1:
+            print_error("Usage: unread <email_id>")
+            return True
+        
+        try:
+            email_id = int(args[0])
+        except ValueError:
+            print_error("Email ID must be a number.")
+            return True
+        
+        try:
+            mail.mark_unread(connection, str(email_id), current_label)
+            print_success(f"Email {email_id} marked as unread.")
+
+        except Exception as e:
+            print_error(f"Error marking email as unread: {str(e)}")
+
+    
+    elif command == "delete":
+        if len(args) != 1:
+            print_error("Usage: delete <email_id>")
+            return True
+        
+        try:
+            email_id = int(args[0])
+        except ValueError:
+            print_error("Email ID must be a number.")
+            return True
+        
+        try:
+            mail.delete_email(connection, str(email_id), current_label, trash_label=default_labels["trash"])
+            print_success(f"Email {email_id} deleted.")
+
+        except Exception as e:
+            print_error(f"Error deleting email: {str(e)}")
+
+    
+    elif command == "archive":
+        if len(args) != 1:
+            print_error("Usage: archive <email_id>")
+            return True
+        
+        try:
+            email_id = int(args[0])
+        except ValueError:
+            print_error("Email ID must be a number.")
+            return True
+        
+        try:
+            mail.archive_email(connection, str(email_id), current_label)
+            print_success(f"Email {email_id} archived.")
+        
+        except Exception as e:
+            print_error(f"Error archiving email: {str(e)}")
+
 
     else:
         print_error(f"Unknown command: {command}")
@@ -231,6 +381,7 @@ def execute_command(command, args):
 def main():
     global connection
     global current_labels
+    global default_labels
 
     clear()
 
@@ -253,6 +404,7 @@ def main():
         return
     
     current_labels = mail.get_labels(connection)
+    default_labels = mail.get_default_labels(connection)
     
     load_inbox()
 

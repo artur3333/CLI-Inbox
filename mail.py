@@ -25,6 +25,9 @@ def disconnect(connection):
 
 
 def clean_mail(string):
+    if string is None:
+        return ""
+    
     parts = decode_header(string)
     
     result = ""
@@ -38,7 +41,62 @@ def clean_mail(string):
     return result
 
 
-def get_inbox(connection, label="INBOX"):
+def get_default_labels(connection):
+    result, data = connection.list()
+    labels = {}
+
+    for item in data:
+        decode = item.decode()
+        if "(" not in decode or ")" not in decode:
+            continue
+
+        attributes = decode[decode.index("(") + 1:decode.index(")")].lower().split()
+
+        parts = decode.split(' "/" ')
+        if len(parts) != 2:
+            continue
+        name = parts[1].strip('"')
+
+        for attribute in attributes:
+            if attribute == "\\inbox":
+                labels["INBOX"] = name
+            elif attribute == "\\sent":
+                labels["sent"] = name
+            elif attribute == "\\trash":
+                labels["trash"] = name
+            elif attribute == "\\drafts":
+                labels["drafts"] = name
+            elif attribute == "\\spam":
+                labels["spam"] = name
+            elif attribute == "\\all":
+                labels["all"] = name
+            elif attribute == "\\flagged":
+                labels["starred"] = name
+            elif attribute == "\\important":
+                labels["important"] = name
+
+    return labels
+
+
+def get_total_pages(connection, label="INBOX"):
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    connection.select(without_spaces)
+    result, data = connection.search(None, "ALL")
+
+    ids = data[0].split()
+    total_emails = len(ids)
+    emails_per_page = 20
+
+    total_pages = (total_emails + emails_per_page - 1) // emails_per_page
+
+    return max(total_pages, 1)
+
+
+def get_inbox(connection, label="INBOX", page=1):
     if " " in label:
         without_spaces = f'"{label}"'
     else:
@@ -56,12 +114,17 @@ def get_inbox(connection, label="INBOX"):
     if not ids:
         return []
     
-    ids = ids[-20:]
+    total_pages = get_total_pages(connection, label)
+    ids = data[0].split()
     ids.reverse()
 
+    page = max(1, min(page, total_pages))
+
+    page_ids = ids[(page - 1) * 20:(page - 1) * 20 + 20]
+
     emails = []
-    for id in ids:
-        result, data = connection.fetch(id, "(FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
+    for id in page_ids:
+        result, data = connection.fetch(id, "(FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE)])")
 
         if result != "OK":
             continue
@@ -76,6 +139,7 @@ def get_inbox(connection, label="INBOX"):
         emails.append({
             "id": id.decode(),
             "from": clean_mail(message["From"]),
+            "to": clean_mail(message["To"]),
             "subject": clean_mail(message["Subject"] or ""),
             "date": message["Date"],
             "flags": header_flags.decode()
@@ -216,7 +280,7 @@ def search_emails(connection, query, label="INBOX"):
 
     emails = []
     for id in ids:
-        result, data = connection.fetch(id, "(FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
+        result, data = connection.fetch(id, "(FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE)])")
 
         if result != "OK":
             continue
@@ -231,9 +295,67 @@ def search_emails(connection, query, label="INBOX"):
         emails.append({
             "id": id.decode(),
             "from": clean_mail(message["From"]),
+            "to": clean_mail(message["To"]),
             "subject": clean_mail(message["Subject"] or ""),
             "date": message["Date"],
             "flags": header_flags.decode()
         })
 
     return emails
+
+
+def star_email(connection, email_id, label="INBOX"):
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    connection.select(without_spaces)
+    connection.store(email_id, "+FLAGS", "\\Flagged")
+
+def unstar_email(connection, email_id, label="INBOX"):
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    connection.select(without_spaces)
+    connection.store(email_id, "-FLAGS", "\\Flagged")
+
+
+def mark_unread(connection, email_id, label="INBOX"):
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    connection.select(without_spaces)
+    connection.store(email_id, "-FLAGS", "\\Seen")
+
+
+def delete_email(connection, email_id, label="INBOX", trash_label="trash"):
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    connection.select(without_spaces)
+    connection.copy(email_id, trash_label)
+    connection.store(email_id, "+FLAGS", "\\Deleted")
+    connection.expunge()
+
+
+def archive_email(connection, email_id, label="INBOX"): #! don't work for some reason...
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    connection.select(without_spaces)
+
+    t, data = connection.store(email_id, "-X-GM-LABELS", "\\Inbox")
+    
+    if t != "OK":
+        raise Exception(f"Gmail baka: {data}")
+    
+    connection.expunge()

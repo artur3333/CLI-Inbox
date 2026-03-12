@@ -18,18 +18,33 @@ from utils import format_date
 console = Console()
 
 
-def print_inbox(emails, label="INBOX", labels=None):
+def print_inbox(emails, label="INBOX", labels=None, page=1, total_pages=1, is_sent=False):
     terminal_width = shutil.get_terminal_size().columns
+    
+    if total_pages > 1:
+        title = f"{label} - Page {page}/{total_pages}"
+    else:
+        title = label
 
     table = Table(show_header=True, header_style="bold cyan", expand=True, padding=(0, 1))
 
     table.add_column("ID", style="dim", width=4, justify="right")
-    table.add_column("From", ratio=1, overflow="ellipsis", no_wrap=True)
+    table.add_column("★", width=1)
+    if is_sent:
+        table.add_column("To", ratio=1, overflow="ellipsis", no_wrap=True)
+    else:
+        table.add_column("From", ratio=1, overflow="ellipsis", no_wrap=True)
     table.add_column("Subject", ratio=3, overflow="ellipsis", no_wrap=True)
     table.add_column("Date", width=7, justify="right", style="dim")
 
     for mail in emails:
-        from_header = mail["from"]
+        id = mail["id"]
+
+        if is_sent:
+            from_header = mail["to"]
+        else:
+            from_header = mail["from"]
+
         if "<" in from_header:
             from_header = from_header.split("<")[0].strip().strip('"')
 
@@ -38,11 +53,18 @@ def print_inbox(emails, label="INBOX", labels=None):
 
         date_header = format_date(mail["date"])
 
+        if "\\Flagged" in mail["flags"]:
+            id = f"[yellow]{id}[/]"
+            star = "[yellow]★[/]"
+            subject_header = f"[yellow]{subject_header}[/]"
+        else:
+            star = " "
+
         is_read = "\\Seen" in mail["flags"]
         if not is_read:
-            table.add_row(f"[bold]{mail['id']}[/]", f"[bold]{from_header}[/]", f"[bold]{subject_header}[/]", f"[bold]{date_header}[/]")
+            table.add_row(f"[bold]{id}[/]", star, f"[bold]{from_header}[/]", f"[bold]{subject_header}[/]", f"[bold]{date_header}[/]")
         else:
-            table.add_row(mail["id"], from_header, subject_header, date_header)
+            table.add_row(id, star, from_header, subject_header, date_header)
 
     if terminal_width >= 80:
         sidebar = Table(show_header=False, box=None, expand=True, padding=(0, 1))
@@ -55,15 +77,19 @@ def print_inbox(emails, label="INBOX", labels=None):
             else:
                 sidebar.add_row(la["display"])
 
+        sidebar_height = len(labels) + 2
+        table_height = len(emails) + 6
+        height = max(sidebar_height, table_height)
+
         layout = Table.grid(expand=True)
         layout.add_column(width=22)
         layout.add_column(ratio=1)
-        layout.add_row(Panel(sidebar, title="Labels", border_style="white"), Panel(table, title=label, border_style="red"))
+        layout.add_row(Panel(sidebar, title="Labels", border_style="white", height=height), Panel(table, title=title, border_style="red", height=height))
         
         console.print(layout)
 
     else:
-        console.print(Panel(table, title=label, border_style="red"))
+        console.print(Panel(table, title=title, border_style="red"))
 
 
 def print_email(mail):
