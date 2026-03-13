@@ -111,7 +111,7 @@ def print_email(mail):
     console.print("\n")
 
 
-def compose_editor(to="", subject=""):
+def compose_editor(to="", subject="", quote=""):
     console.print(Rule("New Email", style="cyan"))
     console.print()
 
@@ -141,7 +141,17 @@ def compose_editor(to="", subject=""):
     console.print(Rule(style="dim"))
     console.print()
 
-    text = ""
+    if quote:
+        quoted_list = []
+        for line in quote.splitlines():
+            quoted_list.append(f"> {line}\n")
+
+        quoted_list = "".join(quoted_list)
+        text = f"\n\n\n-----------------------------------------\n{quoted_list}"
+
+    else:
+        text = ""
+
     result = {"body": None, "cancelled": False}
 
     body_area = TextArea(

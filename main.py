@@ -13,19 +13,21 @@ def help_message():
     print("""
 Available commands:
     inbox                -> Fetch and display emails in the inbox
-    view <email_id>      -> View the full content of an email by its ID
+    view <email_id>      -> View the full content of an email
+    open <email_id>      -> Open email in browser
     next                 -> View the next page
     prev                 -> View the previous page
     page <page_number>   -> Change to a specific page
     write                -> Compose and send a new email
-    reply <email_id>     -> Reply to an email by its ID
+    reply <email_id>     -> Reply to an email
+    forward <email_id>   -> Forward an email
     label <label>        -> Switch to a different label
     search <query>       -> Search emails
-    star <email_id>      -> Star an email by its ID
-    unstar <email_id>    -> Unstar an email by its ID
-    unread <email_id>    -> Mark an email as unread by its ID
-    delete <email_id>    -> Delete an email by its ID
-    archive <email_id>   -> Archive an email by its ID
+    star <email_id>      -> Star an email
+    unstar <email_id>    -> Unstar an email
+    unread <email_id>    -> Mark an email as unread
+    delete <email_id>    -> Delete an email
+    archive <email_id>   -> Archive an email
     help                 -> Show this help message
     exit, quit           -> Exit the application
     """)
@@ -163,6 +165,31 @@ def execute_command(command, args):
         except Exception as e:
             print_error(f"Error email: {str(e)}")
 
+
+    elif command == "open":
+        if len(args) != 1:
+            print_error("Usage: open <email_id>")
+            return True
+        
+        try:
+            email_id = int(args[0])
+        except ValueError:
+            print_error("Email ID must be a number.")
+            return True
+        
+        try:
+            print_info("Processing...")
+            email_data = mail.get_email(connection, str(email_id), current_label)
+
+            if email_data is None:
+                print_error(f"Email with ID {email_id} not found.")
+                return True
+            
+            mail.open_in_browser(email_data)
+        
+        except Exception as e:
+            print_error(f"Error: {str(e)}")
+
     
     elif command == "label":
         if len(args) < 1:
@@ -235,7 +262,7 @@ def execute_command(command, args):
             reply_to = email_data["from"]
             reply_subject = f"Re: {email_data['subject']}"
 
-            to, subject, body = ui.compose_editor(to=reply_to, subject=reply_subject)
+            to, subject, body = ui.compose_editor(to=reply_to, subject=reply_subject, quote=email_data["body"])
             
             if to is None:
                 clear()
@@ -255,6 +282,52 @@ def execute_command(command, args):
 
         except Exception as e:
             print_error(f"Error replying to email: {str(e)}")
+
+    
+    elif command == "forward":
+        if len(args) != 1:
+            print_error("Usage: forward <email_id>")
+            return True
+        
+        try:
+            email_id = int(args[0])
+        except ValueError:
+            print_error("Email ID must be a number.")
+            return True
+        
+        try:
+            clear()
+
+            email_data = mail.get_email(connection, str(email_id), current_label)
+            subject = f"Fwd: {email_data['subject']}"
+
+            quote = (f"""----------Forwarded message----------\n
+From: {email_data["from"]}\n
+Date: {email_data["date"]}\n
+Subject: {email_data["subject"]}\n
+To: {email_data["to"]}\n\n
+{email_data["body"]}
+""")
+
+            to, subject, body = ui.compose_editor(subject=subject, quote=quote)
+
+            if to is None:
+                clear()
+                load_inbox()
+                return True
+            
+            clear()
+
+            confirm = ui.confirm_send(to, subject, body)
+            if not confirm:
+                print_info("Email discarded.")
+            else:
+                success = mail.send_email(connection, to, subject, body)
+                if success:
+                    print_success("Email sent!")
+            
+        except Exception as e:
+            print_error(f"Error forwarding email: {str(e)}")
 
 
     elif command == "search":
@@ -365,7 +438,7 @@ def execute_command(command, args):
             return True
         
         try:
-            mail.archive_email(connection, str(email_id), current_label)
+            mail.archive_email(connection, str(email_id), current_label, all_label=default_labels["all"])
             print_success(f"Email {email_id} archived.")
         
         except Exception as e:

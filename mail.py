@@ -1,6 +1,9 @@
 import imaplib
 import smtplib
 import email
+import html2text
+import webbrowser
+import tempfile
 
 from email.header import decode_header
 from email.mime.multipart import MIMEMultipart
@@ -168,20 +171,42 @@ def get_email(connection, email_id, label="INBOX"):
     message = email.message_from_bytes(header_data)
 
     mail_body = ""
+    html_body = ""
+
     if message.is_multipart():
         for part in message.walk():
 
             type = part.get_content_type()
             disposition = str(part.get("Content-Disposition"))
+
+            if type == "text/html" and "attachment" not in disposition:
+                payload = part.get_payload(decode=True)
+                html_body = payload.decode("utf-8", errors="replace")
             
             if type == "text/plain" and "attachment" not in disposition:
                 payload = part.get_payload(decode=True)
                 mail_body = payload.decode("utf-8", errors="replace")
-                break
 
     else:
         payload = message.get_payload(decode=True)
-        mail_body = payload.decode("utf-8", errors="replace")
+        if message.get_content_type() == "text/html":
+            html_body = payload.decode("utf-8", errors="replace")
+        else:
+            mail_body = payload.decode("utf-8", errors="replace")
+
+
+    if mail_body:
+        body = mail_body
+    
+    elif html_body:
+        html = html2text.HTML2Text()
+        html.ignore_links = False
+        html.body_width = 0
+
+        body = html.handle(html_body).strip()
+    
+    else:
+        body = ""
 
     email_data = {
         "id": email_id,
@@ -191,7 +216,8 @@ def get_email(connection, email_id, label="INBOX"):
         "from": clean_mail(message["From"]),
         "to": clean_mail(message["To"]),
         "date": message["Date"],
-        "body": mail_body.strip(),
+        "body": body,
+        "html_body": html_body,
     }
 
     return email_data
@@ -345,17 +371,76 @@ def delete_email(connection, email_id, label="INBOX", trash_label="trash"):
     connection.expunge()
 
 
-def archive_email(connection, email_id, label="INBOX"): #! don't work for some reason...
+def archive_email(connection, email_id, label="INBOX", all_label=""): #! don't work for some reason...
     if " " in label:
         without_spaces = f'"{label}"'
     else:
         without_spaces = label
 
     connection.select(without_spaces)
-
-    t, data = connection.store(email_id, "-X-GM-LABELS", "\\Inbox")
-    
-    if t != "OK":
-        raise Exception(f"Gmail baka: {data}")
-    
+    connection.copy(email_id, all_label)
+    connection.store(email_id, "+FLAGS", "\\Deleted")
     connection.expunge()
+
+
+def open_in_browser(email_data):
+    subject = email_data["subject"] or "No Subject"
+    mail_plain_body = email_data["body"] or ""
+    mail_html_body = email_data["html_body"] or ""
+
+    if mail_html_body:
+        content = mail_html_body
+    else:
+        content = f"<pre style='white-space: pre-wrap;'>{mail_plain_body}</pre>"
+    
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+
+    <style>
+        body {{
+            font-family: Arial, sans-serif;
+            background-color: #ffffff;
+            margin: 0;
+            padding: 0;
+        }}
+
+        .container {{
+            max-width: 800px;
+            margin: auto;
+            padding: 20px:
+        }}
+
+        .email-header {{
+            margin-bottom: 20px;
+        }}
+
+        .email-header p {{
+            margin: 5px 0;
+        }}
+
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="email-header">
+            <p><strong>From:</strong> {email_data["from"]}</p>
+            <p><strong>To:</strong> {email_data["to"]}</p>
+            <p><strong>Date:</strong> {email_data["date"]}</p>
+            <h3><strong>{subject}</strong></h3>
+        </div>
+
+        {content}
+
+    </div)>
+    
+</body>
+</html>"""
+
+    file = tempfile.NamedTemporaryFile(delete=False, suffix=".html", mode="w", encoding="utf-8")
+    file.write(html)
+    file.close()
+
+    webbrowser.open(f"file://{file.name}")
