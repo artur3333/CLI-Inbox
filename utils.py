@@ -31,3 +31,9 @@ def format_date(date):
         return parsed.strftime("%H:%M")
 
     return parsed.strftime("%b-%d")
+
+
+def get_download_folder():
+    home = os.path.expanduser("~/Downloads") # TODO: next with settings
+    
+    return home

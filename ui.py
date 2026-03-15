@@ -1,5 +1,5 @@
 import shutil
-from datetime import datetime
+import os
 
 from rich.console import Console
 from rich.table import Table
@@ -93,20 +93,52 @@ def print_inbox(emails, label="INBOX", labels=None, page=1, total_pages=1, is_se
 
 
 def print_email(mail):
-    from_header = f"[bold]From:[/bold] {mail['from']}\n"
-    to_header = f"[bold]To:[/bold] {mail['to']}\n"
-    id_header = f"[bold]ID:[/bold] {mail['id']}\n\n"
-    date_header = f"[bold]Date:[/bold] {mail['date']}\n"
-    subject_header = f"[bold]Subject:[/bold] {mail['subject']}"
-    subject_header = " ".join(subject_header.splitlines()).strip()
+    if isinstance(mail, dict):
+        mail = [mail]
+    
+    num = len(mail)
+    subject = " ".join(mail[-1]["subject"].splitlines()).strip()
+    console.print(Rule(f"[bold cyan]{subject}[/] ({num} emails)", style="cyan"))
+    console.print()
 
-    console.print(Panel(from_header + to_header + id_header + date_header + subject_header, border_style="cyan"))
+    for item, mail in enumerate(mail):
+        last = item == num - 1
+        if last:
+            border = "cyan"
+        else:
+            border = "white"
 
-    mail_body = mail["body"]
-    if mail_body:
-        console.print(Panel(mail_body, border_style="green"))
-    else:
-        console.print(Panel("[italic dim]sybau[/]", border_style="green"))
+        from_header = f"[bold]From:[/bold] {mail['from']}\n"
+        to_header = f"[bold]To:[/bold] {mail['to']}\n"
+        id_header = f"[bold]ID:[/bold] {mail['id']}\n\n"
+        date_header = f"[bold]Date:[/bold] {mail['date']}\n"
+        subject_header = f"[bold]Subject:[/bold] {mail['subject']}"
+        subject_header = " ".join(subject_header.splitlines()).strip()
+
+        console.print(Panel(from_header + to_header + id_header + date_header + subject_header, border_style=border))
+
+        attachments = mail["attachments"]
+        if attachments:
+            lines = []
+            for number, attachment in enumerate(attachments, 1):
+                filename = attachment["filename"]
+                size_kb = attachment["size"] / 1024
+
+                lines.append(f"{number}. {filename} ({size_kb:.1f} KB)")
+
+            attachments_text = "\n".join(lines)
+
+            console.print(Panel(attachments_text, title="Attachments", border_style="yellow"))
+
+
+        mail_body = mail["body"]
+        if mail_body:
+            console.print(Panel(mail_body, border_style="green"))
+        else:
+            console.print(Panel("[italic dim]sybau[/]", border_style="green"))
+
+        if not last:
+            console.print()
 
     console.print("\n")
 
@@ -198,8 +230,21 @@ def compose_editor(to="", subject="", quote=""):
         return None, None, None
     
     body = result["body"]
+    
+    attachments = []
+    console.print("\nAdd attachments? Enter file paths or leave blank to skip or finish :D")
+    while True:
+        path = console.input("attach> ").strip().strip('"').strip("'")
+        if not path:
+            break
 
-    return to, subject, body
+        if os.path.isfile(path):
+            attachments.append(path)
+            console.print(f"[green]Added:[/] {os.path.basename(path)}")
+        else:
+            console.print(f"[red]File not found:[/] {path}")
+
+    return to, subject, body, attachments
 
 
 def confirm_send(to, subject, body):

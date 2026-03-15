@@ -12,24 +12,25 @@ from utils import print_info, print_error, print_success, clear
 def help_message():
     print("""
 Available commands:
-    inbox                -> Fetch and display emails in the inbox
-    view <email_id>      -> View the full content of an email
-    open <email_id>      -> Open email in browser
-    next                 -> View the next page
-    prev                 -> View the previous page
-    page <page_number>   -> Change to a specific page
-    write                -> Compose and send a new email
-    reply <email_id>     -> Reply to an email
-    forward <email_id>   -> Forward an email
-    label <label>        -> Switch to a different label
-    search <query>       -> Search emails
-    star <email_id>      -> Star an email
-    unstar <email_id>    -> Unstar an email
-    unread <email_id>    -> Mark an email as unread
-    delete <email_id>    -> Delete an email
-    archive <email_id>   -> Archive an email
-    help                 -> Show this help message
-    exit, quit           -> Exit the application
+    inbox                        -> Fetch and display emails in the inbox
+    view <email_id>              -> View the full content of an email
+    open <email_id>              -> Open email in browser
+    download <email_id> <number> -> Download an attachment from an email
+    next                         -> View the next page
+    prev                         -> View the previous page
+    page <page_number>           -> Change to a specific page
+    write                        -> Compose and send a new email
+    reply <email_id>             -> Reply to an email
+    forward <email_id>           -> Forward an email
+    label <label>                -> Switch to a different label
+    search <query>               -> Search emails
+    star <email_id>              -> Star an email
+    unstar <email_id>            -> Unstar an email
+    unread <email_id>            -> Mark an email as unread
+    delete <email_id>            -> Delete an email
+    archive <email_id>           -> Archive an email
+    help                         -> Show this help message
+    exit, quit                   -> Exit the application
     """)
 
 
@@ -43,6 +44,16 @@ default_labels = {}
 
 current_page = 1
 total_pages = 1
+
+
+def resolve_label(id):
+    for email in current_emails:
+        if str(email["id"]) == str(id):
+            stored = email.get("label")
+            if stored:
+                return stored
+
+    return current_label
 
 
 def load_inbox():
@@ -152,15 +163,22 @@ def execute_command(command, args):
         try:
             clear()
 
-            email_data = mail.get_email(connection, str(email_id), current_label)
+            all_label = default_labels["all"]
+            thread = mail.get_thread(connection, str(email_id), resolve_label(email_id), all_label)
+            if not thread:
+                email_data = mail.get_email(connection, str(email_id), resolve_label(email_id))
 
-            if email_data is None:
-                print_error(f"Email with ID {email_id} not found.")
-                return True
+                if email_data is None:
+                    print_error(f"Email with ID {email_id} not found.")
+                    return True
+                
+                thread = [email_data]
             
-            mail.mark_as_read(connection, str(email_id), current_label)
+            mail.mark_as_read(connection, str(email_id), resolve_label(email_id))
 
-            ui.print_email(email_data)
+            current_emails = thread
+
+            ui.print_email(thread)
 
         except Exception as e:
             print_error(f"Error email: {str(e)}")
@@ -179,14 +197,44 @@ def execute_command(command, args):
         
         try:
             print_info("Processing...")
-            email_data = mail.get_email(connection, str(email_id), current_label)
+            all_label = default_labels["all"]
+            thread = mail.get_thread(connection, str(email_id), resolve_label(email_id), all_label)
+            if not thread:
+                email_data = mail.get_email(connection, str(email_id), resolve_label(email_id))
 
-            if email_data is None:
-                print_error(f"Email with ID {email_id} not found.")
-                return True
+                if email_data is None:
+                    print_error(f"Email with ID {email_id} not found.")
+                    return True
+                
+                thread = [email_data]
             
-            mail.open_in_browser(email_data)
+            mail.open_in_browser(thread)
         
+        except Exception as e:
+            print_error(f"Error: {str(e)}")
+
+
+    elif command == "download":
+        if len(args) != 2:
+            print_error("Usage: download <email_id> <attachment_number>")
+            return True
+        
+        try:
+            email_id = int(args[0])
+            attachment_number = int(args[1]) - 1
+        except ValueError:
+            print_error("Email ID and attachment number must be numbers.")
+            return True
+        
+        try:
+            print_info("Processing...")
+            email_data = mail.get_email(connection, str(email_id), resolve_label(email_id))
+
+            folder = utils.get_download_folder()
+            path = mail.download_attachment(email_data, attachment_number, folder, resolve_label(email_id))
+            if path:
+                print_success(f"Attachment downloaded to {path}")
+
         except Exception as e:
             print_error(f"Error: {str(e)}")
 
@@ -223,7 +271,7 @@ def execute_command(command, args):
     elif command == "write":
         clear()
         
-        to, subject, body = ui.compose_editor()
+        to, subject, body, attachments = ui.compose_editor()
 
         if to is None:
             clear()
@@ -237,7 +285,7 @@ def execute_command(command, args):
             print_info("Email discarded.")
 
         else:
-            success = mail.send_email(connection, to, subject, body)
+            success = mail.send_email(connection, to, subject, body, attachments=attachments)
             if success:
                 print_success("Email sent!")
 
@@ -257,12 +305,12 @@ def execute_command(command, args):
         try:
             clear()
 
-            email_data = mail.get_email(connection, str(email_id), current_label)
+            email_data = mail.get_email(connection, str(email_id), resolve_label(email_id))
 
             reply_to = email_data["from"]
             reply_subject = f"Re: {email_data['subject']}"
 
-            to, subject, body = ui.compose_editor(to=reply_to, subject=reply_subject, quote=email_data["body"])
+            to, subject, body, attachments = ui.compose_editor(to=reply_to, subject=reply_subject, quote=email_data["body"])
             
             if to is None:
                 clear()
@@ -276,7 +324,7 @@ def execute_command(command, args):
                 print_info("Email discarded.")
 
             else:
-                success = mail.send_email(connection, to, subject, body, reply_to=email_data["message_id"], parents=email_data["references"] )
+                success = mail.send_email(connection, to, subject, body, reply_to=email_data["message_id"], parents=email_data["references"], attachments=attachments)
                 if success:
                     print_success("Email sent!")
 
@@ -298,7 +346,7 @@ def execute_command(command, args):
         try:
             clear()
 
-            email_data = mail.get_email(connection, str(email_id), current_label)
+            email_data = mail.get_email(connection, str(email_id), resolve_label(email_id))
             subject = f"Fwd: {email_data['subject']}"
 
             quote = (f"""----------Forwarded message----------\n
@@ -362,7 +410,7 @@ To: {email_data["to"]}\n\n
             return True
         
         try:
-            mail.star_email(connection, str(email_id), current_label)
+            mail.star_email(connection, str(email_id), resolve_label(email_id))
             print_success(f"Email {email_id} starred.")
 
         except Exception as e:
@@ -381,7 +429,7 @@ To: {email_data["to"]}\n\n
             return True
         
         try:
-            mail.unstar_email(connection, str(email_id), current_label)
+            mail.unstar_email(connection, str(email_id), resolve_label(email_id))
             print_success(f"Email {email_id} unstarred.")
 
         except Exception as e:
@@ -400,7 +448,7 @@ To: {email_data["to"]}\n\n
             return True
         
         try:
-            mail.mark_unread(connection, str(email_id), current_label)
+            mail.mark_unread(connection, str(email_id), resolve_label(email_id))
             print_success(f"Email {email_id} marked as unread.")
 
         except Exception as e:
@@ -419,7 +467,7 @@ To: {email_data["to"]}\n\n
             return True
         
         try:
-            mail.delete_email(connection, str(email_id), current_label, trash_label=default_labels["trash"])
+            mail.delete_email(connection, str(email_id), resolve_label(email_id), trash_label=default_labels["trash"])
             print_success(f"Email {email_id} deleted.")
 
         except Exception as e:
@@ -438,7 +486,7 @@ To: {email_data["to"]}\n\n
             return True
         
         try:
-            mail.archive_email(connection, str(email_id), current_label, all_label=default_labels["all"])
+            mail.archive_email(connection, str(email_id), resolve_label(email_id), all_label=default_labels["all"])
             print_success(f"Email {email_id} archived.")
         
         except Exception as e:

@@ -1,13 +1,17 @@
+import os
 import imaplib
 import smtplib
 import email
 import html2text
 import webbrowser
 import tempfile
+import re
+from email import encoders
 
 from email.header import decode_header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.mime.base import MIMEBase
 
 from utils import print_error, print_info
 
@@ -41,7 +45,16 @@ def clean_mail(string):
         else:
             result += part
 
+    result = " ".join(result.split())
+
     return result
+
+
+def get_local_date(date):
+    datee = email.utils.parsedate_to_datetime(date)
+    local_date = datee.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+    return local_date
 
 
 def get_default_labels(connection):
@@ -172,6 +185,7 @@ def get_email(connection, email_id, label="INBOX"):
 
     mail_body = ""
     html_body = ""
+    attachments = []
 
     if message.is_multipart():
         for part in message.walk():
@@ -186,6 +200,11 @@ def get_email(connection, email_id, label="INBOX"):
             if type == "text/plain" and "attachment" not in disposition:
                 payload = part.get_payload(decode=True)
                 mail_body = payload.decode("utf-8", errors="replace")
+
+            elif "attachment" in disposition:
+                filename = part.get_filename()
+                payload = part.get_payload(decode=True)
+                attachments.append({"filename": clean_mail(filename), "content_type": type, "size": len(payload), "part": payload})
 
     else:
         payload = message.get_payload(decode=True)
@@ -208,22 +227,106 @@ def get_email(connection, email_id, label="INBOX"):
     else:
         body = ""
 
+
+    if isinstance(email_id, bytes):
+        email_id = email_id.decode()
+    else:
+        email_id = str(email_id)
+
     email_data = {
         "id": email_id,
+        "label": label,
         "message_id": message["Message-ID"],
         "references": message["References"],
         "subject": clean_mail(message["Subject"] or ""),
         "from": clean_mail(message["From"]),
         "to": clean_mail(message["To"]),
-        "date": message["Date"],
+        "date": get_local_date(message["Date"]),
         "body": body,
         "html_body": html_body,
+        "attachments": attachments
     }
 
     return email_data
 
 
-def send_email(connection, to, subject, body, reply_to=None, parents=""):
+def get_thread(connection, email_id, label="INBOX", all_labels=""):
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    connection.select(without_spaces)
+    
+    result, data = connection.fetch(email_id, "(X-GM-THRID)")
+    if result != "OK" or not data:
+        return []
+    
+    if isinstance(data[0], tuple):
+        raw = data[0][0].decode()
+    else:
+        raw = data[0].decode()
+
+    match = re.search(r"X-GM-THRID\s+(\d+)", raw)
+    if not match:
+        return []
+    
+    thread_id = match.group(1)
+
+    if " " in all_labels:
+        all_without_spaces = f'"{all_labels}"'
+    else:
+        all_without_spaces = all_labels
+    
+    connection.select(all_without_spaces)
+
+    result, data = connection.search(None, f"X-GM-THRID {thread_id}")
+    if result != "OK" or not data:
+        return []
+    
+    ids = data[0].split()
+    if not ids:
+        return []
+    
+    thread_emails_data = []
+    for id in ids:
+        email_data = get_email(connection, id, all_labels)
+        if email_data:
+            thread_emails_data.append(email_data)
+        
+    return thread_emails_data
+
+
+def download_attachment(email_data, attachment_number, folder, label="INBOX"):
+    attachments = email_data["attachments"] or []
+    
+    if not attachments:
+        print_error("No attachments found for this email.")
+        return False
+    
+    if attachment_number < 0 or attachment_number >= len(attachments):
+        print_error("Invalid attachment number")
+        return False
+    
+    attachment_data = attachments[attachment_number]
+    name = attachment_data["filename"]
+    content = attachment_data["part"]
+
+    pathh = os.path.join(folder, name)
+    if os.path.exists(pathh):
+        print_error("File already exists")
+        return False
+    
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, name)
+
+    with open(path, "wb") as file:
+        file.write(content)
+
+    return path
+
+
+def send_email(connection, to, subject, body, reply_to=None, parents="", attachments=None):
     try:
         message = MIMEMultipart()
         message["From"] = connection.user
@@ -240,6 +343,15 @@ def send_email(connection, to, subject, body, reply_to=None, parents=""):
             message["References"] = full_references
 
         message.attach(MIMEText(body, "plain"))
+
+        for path in attachments:
+            filename = os.path.basename(path)
+            with open(path, "rb") as file:
+                part = MIMEBase("application", "octet-stream")
+                part.set_payload(file.read())
+                encoders.encode_base64(part)
+                part.add_header("Content-Disposition", f'attachment; filename="{filename}"')
+                message.attach(part)
 
         with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
             server.login(connection.user, connection.password)
@@ -384,14 +496,39 @@ def archive_email(connection, email_id, label="INBOX", all_label=""): #! don't w
 
 
 def open_in_browser(email_data):
-    subject = email_data["subject"] or "No Subject"
-    mail_plain_body = email_data["body"] or ""
-    mail_html_body = email_data["html_body"] or ""
+    if isinstance(email_data, dict):
+        email_data = [email_data]
+    
+    subject_of_thread = " ".join(email_data[0]["subject"].splitlines()).strip()
+    emails_html = ""
+    for item, data in enumerate(email_data, 1):
+        subject = data["subject"] or "No Subject"
+        mail_plain_body = data["body"] or ""
+        mail_html_body = data["html_body"] or ""
 
-    if mail_html_body:
-        content = mail_html_body
-    else:
-        content = f"<pre style='white-space: pre-wrap;'>{mail_plain_body}</pre>"
+        if mail_html_body:
+            content = mail_html_body
+        else:
+            content = f"<pre style='white-space: pre-wrap;'>{mail_plain_body}</pre>"
+
+        last = item == len(email_data)
+        if last:
+            card = "email-card-last"
+        else:
+            card = "email-card"
+
+        emails_html += f"""
+        <div class="{card}">
+            <div class="email-header">
+                <p><strong>From:</strong> {data["from"]}</p>
+                <p><strong>To:</strong> {data["to"]}</p>
+                <p><strong>Date:</strong> {data["date"]}</p>
+                <h3><strong>{subject}</strong></h3>
+            </div>
+            {content}
+        </div>
+"""
+
     
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -409,15 +546,38 @@ def open_in_browser(email_data):
         .container {{
             max-width: 800px;
             margin: auto;
-            padding: 20px:
         }}
 
         .email-header {{
             margin-bottom: 20px;
+            font-size: 1rem;
+            color: #555;
         }}
 
         .email-header p {{
-            margin: 5px 0;
+            margin: 3px 0;
+            font-size: 0.9rem;
+            color: #777;
+        }}
+
+        .email-card {{
+            background: #ffffff;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            margin-bottom: 10px;
+            padding: 16px 20px;
+        }}
+
+        .email-card-last {{
+            background: #ffffff;
+            border: 1px solid #4285f4;
+            border-radius: 5px;
+            margin-bottom: 10px;
+            padding: 16px 20px;
+        }}
+
+        .email-body {{
+            white-space: pre-wrap;
         }}
 
     </style>
@@ -425,15 +585,8 @@ def open_in_browser(email_data):
 
 <body>
     <div class="container">
-        <div class="email-header">
-            <p><strong>From:</strong> {email_data["from"]}</p>
-            <p><strong>To:</strong> {email_data["to"]}</p>
-            <p><strong>Date:</strong> {email_data["date"]}</p>
-            <h3><strong>{subject}</strong></h3>
-        </div>
-
-        {content}
-
+        <h2>{subject_of_thread}</h2>
+        {emails_html}
     </div)>
     
 </body>
