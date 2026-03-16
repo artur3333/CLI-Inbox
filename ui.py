@@ -1,6 +1,7 @@
 import shutil
 import os
 
+from click import confirm
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -143,7 +144,7 @@ def print_email(mail):
     console.print("\n")
 
 
-def compose_editor(to="", subject="", quote=""):
+def compose_editor(to="", subject="", quote="", signature=""):
     console.print(Rule("New Email", style="cyan"))
     console.print()
 
@@ -155,7 +156,10 @@ def compose_editor(to="", subject="", quote=""):
             to = console.input("To: ")
             if not to:
                 console.print("[red]Recipient email is required.[/]")
-                return None, None, None
+                return None, None, None, None, None, []
+        
+        cc = console.input("CC (leave blank if none): ")
+        bcc = console.input("BCC (leave blank if none): ")
             
         if subject:
             console.print(f"Subject: {subject}")
@@ -165,7 +169,7 @@ def compose_editor(to="", subject="", quote=""):
 
     except KeyboardInterrupt:
         console.print("\n[red]Email composition cancelled.[/]")
-        return None, None, None
+        return None, None, None, None, None, []
 
     console.print()
     console.print(Rule(style="dim"))
@@ -173,21 +177,26 @@ def compose_editor(to="", subject="", quote=""):
     console.print(Rule(style="dim"))
     console.print()
 
+    precompiled_stuff = []
+
+    if signature:
+        precompiled_stuff.append(f"\n\n-- \n{signature}")
+
     if quote:
         quoted_list = []
         for line in quote.splitlines():
-            quoted_list.append(f"> {line}\n")
+            quoted_list.append(f"> {line}")
 
-        quoted_list = "".join(quoted_list)
-        text = f"\n\n\n-----------------------------------------\n{quoted_list}"
+        quoted_text = "\n".join(quoted_list)
 
-    else:
-        text = ""
+        precompiled_stuff.append(f"\n\n-----------------------------------------\n{quoted_text}")
+
+    initial_email = "".join(precompiled_stuff)
 
     result = {"body": None, "cancelled": False}
 
     body_area = TextArea(
-        text=text,
+        text=initial_email,
         multiline=True,
         scrollbar=True,
         focus_on_click=True,
@@ -227,7 +236,7 @@ def compose_editor(to="", subject="", quote=""):
 
     if result["cancelled"]:
         console.print("\n[red]Cancelled.[/]")
-        return None, None, None
+        return None, None, None, None, None, []
     
     body = result["body"]
     
@@ -244,13 +253,31 @@ def compose_editor(to="", subject="", quote=""):
         else:
             console.print(f"[red]File not found:[/] {path}")
 
-    return to, subject, body, attachments
+    return to, cc, bcc, subject, body, attachments
 
 
-def confirm_send(to, subject, body):
+def confirm_send(to, cc, bcc, subject, body, attachments=None):
     console.print()
+
+    to_cc_bcc = f"To: {to}\n"
+    if cc:
+        to_cc_bcc += f"CC: {cc}\n"
+    if bcc:
+        to_cc_bcc += f"BCC: {bcc}\n"
+
+    attachments_text = ""
+    if attachments:
+        lines = []
+        for number, attachment in enumerate(attachments, 1):
+            filename = os.path.basename(attachment)
+            size_kb = os.path.getsize(attachment) / 1024
+
+            lines.append(f"{number}. {filename} ({size_kb:.1f} KB)\n")
+
+        attachments_text = "\n\nAttachments:\n" + "".join(lines) + "\n"
+
     console.print(Panel(
-        f"To: {to}\nSubject: {subject}\n\n{body}",
+        f"{to_cc_bcc}Subject: {subject}\n\n{body}{attachments_text}",
         title="Confirm Send",
         border_style="green"
     ))
@@ -269,3 +296,27 @@ def print_search_inbox(emails, query, label="INBOX", labels=None):
         return
     
     print_inbox(emails, label=label, labels=labels)
+
+
+def print_settings(settings):
+    sett = list(settings.items())
+
+    table = Table(show_header=False, box=None, expand=True, padding=(0, 1))
+    table.add_column("setting", no_wrap=True, style="cyan")
+    table.add_column("value")
+    table.add_column("description", style="dim")
+
+    for key, value in sett:
+        if key == "emails_per_page":
+            table.add_row("emails_per_page", str(value), "Number of emails to show per page when listing inbox.")
+        
+        elif key == "download_folder":
+            table.add_row("download_folder", value, "Default folder where attachments will be downloaded.")
+
+        elif key == "signature":
+            if value:
+                table.add_row("signature", value, "Default signature added to the end of composed emails.")
+            else:
+                table.add_row("signature", "[dim]Not set[/]", "Default signature added to the end of composed emails.")
+    
+    console.print(Panel(table, title="Settings", border_style="cyan"))

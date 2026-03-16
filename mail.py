@@ -94,7 +94,7 @@ def get_default_labels(connection):
     return labels
 
 
-def get_total_pages(connection, label="INBOX"):
+def get_total_pages(connection, label="INBOX", emails_per_page=20):
     if " " in label:
         without_spaces = f'"{label}"'
     else:
@@ -105,14 +105,13 @@ def get_total_pages(connection, label="INBOX"):
 
     ids = data[0].split()
     total_emails = len(ids)
-    emails_per_page = 20
 
     total_pages = (total_emails + emails_per_page - 1) // emails_per_page
 
     return max(total_pages, 1)
 
 
-def get_inbox(connection, label="INBOX", page=1):
+def get_inbox(connection, label="INBOX", page=1, emails_per_page=20):
     if " " in label:
         without_spaces = f'"{label}"'
     else:
@@ -130,13 +129,13 @@ def get_inbox(connection, label="INBOX", page=1):
     if not ids:
         return []
     
-    total_pages = get_total_pages(connection, label)
+    total_pages = get_total_pages(connection, label, emails_per_page)
     ids = data[0].split()
     ids.reverse()
 
     page = max(1, min(page, total_pages))
 
-    page_ids = ids[(page - 1) * 20:(page - 1) * 20 + 20]
+    page_ids = ids[(page - 1) * emails_per_page:(page - 1) * emails_per_page + emails_per_page]
 
     emails = []
     for id in page_ids:
@@ -326,12 +325,18 @@ def download_attachment(email_data, attachment_number, folder, label="INBOX"):
     return path
 
 
-def send_email(connection, to, subject, body, reply_to=None, parents="", attachments=None):
+def send_email(connection, to, subject, body, reply_to=None, parents="", attachments=None, cc=None, bcc=None):
     try:
         message = MIMEMultipart()
         message["From"] = connection.user
         message["To"] = to
         message["Subject"] = subject
+
+        if cc:
+            message["Cc"] = cc
+        
+        if bcc:
+            message["Bcc"] = bcc
 
         if reply_to:
             if not reply_to.startswith("<") and not reply_to.endswith(">"):
@@ -339,12 +344,12 @@ def send_email(connection, to, subject, body, reply_to=None, parents="", attachm
 
             message["In-Reply-To"] = reply_to
 
-            full_references = f"{parents} {reply_to}".strip()
+            full_references = f"{parents or ''} {reply_to}".strip()
             message["References"] = full_references
 
         message.attach(MIMEText(body, "plain"))
 
-        for path in attachments:
+        for path in (attachments or []):
             filename = os.path.basename(path)
             with open(path, "rb") as file:
                 part = MIMEBase("application", "octet-stream")
@@ -353,9 +358,18 @@ def send_email(connection, to, subject, body, reply_to=None, parents="", attachm
                 part.add_header("Content-Disposition", f'attachment; filename="{filename}"')
                 message.attach(part)
 
+        to_cc_bcc = []
+        for thing in [to, cc, bcc]:
+            if not thing:
+                continue
+
+            for address in thing.split(","):
+                address = address.strip()
+                to_cc_bcc.append(address)
+
         with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
             server.login(connection.user, connection.password)
-            server.send_message(message)
+            server.sendmail(connection.user, to_cc_bcc, message.as_string())
             return True
 
     except smtplib.SMTPRecipientsRefused:
@@ -587,7 +601,7 @@ def open_in_browser(email_data):
     <div class="container">
         <h2>{subject_of_thread}</h2>
         {emails_html}
-    </div)>
+    </div>
     
 </body>
 </html>"""

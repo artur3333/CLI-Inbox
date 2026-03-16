@@ -6,6 +6,7 @@ import auth
 import mail
 import ui
 import utils
+import settings
 from utils import print_info, print_error, print_success, clear
 
 
@@ -29,6 +30,8 @@ Available commands:
     unread <email_id>            -> Mark an email as unread
     delete <email_id>            -> Delete an email
     archive <email_id>           -> Archive an email
+    settings                     -> View your settings
+    setting <name> <value>       -> Change a specific setting
     help                         -> Show this help message
     exit, quit                   -> Exit the application
     """)
@@ -44,6 +47,8 @@ default_labels = {}
 
 current_page = 1
 total_pages = 1
+
+settings_vals = {}
 
 
 def resolve_label(id):
@@ -61,8 +66,9 @@ def load_inbox():
     global total_pages
     
     print_info("Fetching emails...")
-    current_emails = mail.get_inbox(connection, current_label, current_page)
-    total_pages = mail.get_total_pages(connection, current_label)
+    emails_per_page = settings_vals.get("emails_per_page", 20)
+    current_emails = mail.get_inbox(connection, current_label, current_page, emails_per_page)
+    total_pages = mail.get_total_pages(connection, current_label, emails_per_page)
 
     is_sent_label = current_label == default_labels["sent"]
     
@@ -230,10 +236,15 @@ def execute_command(command, args):
             print_info("Processing...")
             email_data = mail.get_email(connection, str(email_id), resolve_label(email_id))
 
-            folder = utils.get_download_folder()
+            utils_down_folder = utils.get_download_folder()
+            folder = settings_vals.get("download_folder", utils_down_folder)
+            if not os.path.isdir(folder):
+                print_error(f"Download folder '{folder}' does not exist.")
+                return True
+            
             path = mail.download_attachment(email_data, attachment_number, folder, resolve_label(email_id))
             if path:
-                print_success(f"Attachment downloaded to {path}")
+                print_success(f"Attachment downloaded to: {path}")
 
         except Exception as e:
             print_error(f"Error: {str(e)}")
@@ -271,7 +282,8 @@ def execute_command(command, args):
     elif command == "write":
         clear()
         
-        to, subject, body, attachments = ui.compose_editor()
+        signature = settings_vals.get("signature")
+        to, cc, bcc, subject, body, attachments = ui.compose_editor(signature=signature)
 
         if to is None:
             clear()
@@ -280,12 +292,12 @@ def execute_command(command, args):
         
         clear()
 
-        confirm = ui.confirm_send(to, subject, body)
+        confirm = ui.confirm_send(to, cc, bcc, subject, body, attachments=attachments)
         if not confirm:
             print_info("Email discarded.")
 
         else:
-            success = mail.send_email(connection, to, subject, body, attachments=attachments)
+            success = mail.send_email(connection, to, subject, body, attachments=attachments, cc=cc, bcc=bcc)
             if success:
                 print_success("Email sent!")
 
@@ -310,7 +322,8 @@ def execute_command(command, args):
             reply_to = email_data["from"]
             reply_subject = f"Re: {email_data['subject']}"
 
-            to, subject, body, attachments = ui.compose_editor(to=reply_to, subject=reply_subject, quote=email_data["body"])
+            signature = settings_vals.get("signature", "")
+            to, cc, bcc, subject, body, attachments = ui.compose_editor(to=reply_to, subject=reply_subject, quote=email_data["body"], signature=signature)
             
             if to is None:
                 clear()
@@ -319,12 +332,12 @@ def execute_command(command, args):
 
             clear()
             
-            confirm = ui.confirm_send(to, subject, body)
+            confirm = ui.confirm_send(to, cc, bcc, subject, body, attachments=attachments)
             if not confirm:
                 print_info("Email discarded.")
 
             else:
-                success = mail.send_email(connection, to, subject, body, reply_to=email_data["message_id"], parents=email_data["references"], attachments=attachments)
+                success = mail.send_email(connection, to, subject, body, reply_to=email_data["message_id"], parents=email_data["references"], attachments=attachments, cc=cc, bcc=bcc)
                 if success:
                     print_success("Email sent!")
 
@@ -357,7 +370,8 @@ To: {email_data["to"]}\n\n
 {email_data["body"]}
 """)
 
-            to, subject, body = ui.compose_editor(subject=subject, quote=quote)
+            signature = settings_vals.get("signature", "")
+            to, cc, bcc, subject, body, attachments = ui.compose_editor(subject=subject, quote=quote, signature=signature)
 
             if to is None:
                 clear()
@@ -366,11 +380,11 @@ To: {email_data["to"]}\n\n
             
             clear()
 
-            confirm = ui.confirm_send(to, subject, body)
+            confirm = ui.confirm_send(to, cc, bcc, subject, body, attachments=attachments)
             if not confirm:
                 print_info("Email discarded.")
             else:
-                success = mail.send_email(connection, to, subject, body)
+                success = mail.send_email(connection, to, subject, body, attachments=attachments, cc=cc, bcc=bcc)
                 if success:
                     print_success("Email sent!")
             
@@ -492,6 +506,40 @@ To: {email_data["to"]}\n\n
         except Exception as e:
             print_error(f"Error archiving email: {str(e)}")
 
+    
+    elif command == "settings":
+        clear()
+
+        ui.print_settings(settings_vals)
+
+    
+    elif command == "setting":
+        if len(args) < 2:
+            print_error("Usage: setting <name> <value>")
+            return True
+        
+        setting_name = args[0]
+        new_value = " ".join(args[1:]).strip('"').strip("'")
+
+        if setting_name not in settings_vals:
+            print_error(f"Unknown setting: {setting_name}")
+            return True
+
+        settingg = settings.default_settings.get(setting_name)
+        try:
+            if isinstance(settingg, int):
+                value = int(new_value)
+            else:
+                value = new_value
+
+        except ValueError:
+            print_error(f"Invalid value for setting {setting_name}")
+            return True
+        
+        settings_vals[setting_name] = value
+        settings.save_settings(settings_vals)
+        print_success(f"Setting '{setting_name}' updated to '{value}'.")
+
 
     else:
         print_error(f"Unknown command: {command}")
@@ -503,6 +551,7 @@ def main():
     global connection
     global current_labels
     global default_labels
+    global settings_vals
 
     clear()
 
@@ -523,6 +572,8 @@ def main():
     except Exception as e:
         print_error(f"Failed to connect: {str(e)}")
         return
+    
+    settings_vals = settings.load_settings()
     
     current_labels = mail.get_labels(connection)
     default_labels = mail.get_default_labels(connection)

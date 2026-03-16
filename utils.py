@@ -34,6 +34,6 @@ def format_date(date):
 
 
 def get_download_folder():
-    home = os.path.expanduser("~/Downloads") # TODO: next with settings
+    home = os.path.join(os.path.expanduser("~"), "Downloads")
     
     return home
