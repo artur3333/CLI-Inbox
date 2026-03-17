@@ -290,6 +290,18 @@ def confirm_send(to, cc, bcc, subject, body, attachments=None):
         return False
     
 
+def confirm_remove_account(email):
+    console.print()
+    console.print(Panel(f"Are you sure you want to remove the account [bold red]{email}[/]?", border_style="red"))
+
+    answer = console.input("Confirm removal? ([green]Y[/]/[red]n[/]): ").strip().lower()
+
+    if answer == "y" or answer == "":
+        return True
+    else:
+        return False
+    
+
 def print_search_inbox(emails, query, label="INBOX", labels=None):
     if not emails:
         console.print(Panel(f"No results found for '{query}' in {label}.", border_style="red"))
@@ -318,5 +330,26 @@ def print_settings(settings):
                 table.add_row("signature", value, "Default signature added to the end of composed emails.")
             else:
                 table.add_row("signature", "[dim]Not set[/]", "Default signature added to the end of composed emails.")
+
+        elif key == "auto_mark_read":
+            table.add_row("auto_mark_read", str(value), "Automatically mark emails as read when viewing them.")
+        
+        elif key == "default_label":
+            table.add_row("default_label", value, "Label that will be opened by default on startup.")
     
     console.print(Panel(table, title="Settings", border_style="cyan"))
+
+
+def print_accounts(accounts, current_email):
+    table = Table(show_header=True, header_style="bold cyan", expand=True, padding=(0, 2))
+    table.add_column("Email")
+    table.add_column("Currently using", width=10)
+
+    for account in accounts:
+        if account == current_email:
+            table.add_row(f"[reverse bold cyan]{account}[/]", "this one")
+        
+        else:
+            table.add_row(account, "")
+
+    console.print(Panel(table, title="Accounts", border_style="cyan"))

@@ -6,7 +6,9 @@ settings_file = os.path.expanduser("~/.cli_inbox_settings.json")
 default_settings = {
     "emails_per_page": 20,
     "download_folder": os.path.join(os.path.expanduser("~"), "Downloads"),
-    "signature": ""
+    "signature": "",
+    "auto_mark_read": True,
+    "default_label": "INBOX"
 }
 
 
@@ -14,10 +16,14 @@ def load_settings():
     if not os.path.exists(settings_file):
         save_settings(default_settings)
         with open(settings_file, "r") as file:
-            return json.load(file)
+            return dict(json.load(file))
         
     with open(settings_file, "r") as file:
-        return json.load(file)
+        loaded = json.load(file)
+    
+    merged = dict(default_settings)
+    merged.update(loaded)
+    return merged
 
 
 def save_settings(settings):

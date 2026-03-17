@@ -25,12 +25,13 @@ def clear():
 
 def format_date(date):
     parsed = email.utils.parsedate_to_datetime(date)
-    now = datetime.now(parsed.tzinfo)
+    local = parsed.astimezone()
+    now = datetime.now().astimezone()
 
-    if parsed.date() == now.date():
-        return parsed.strftime("%H:%M")
+    if local.date() == now.date():
+        return local.strftime("%H:%M")
 
-    return parsed.strftime("%b-%d")
+    return local.strftime("%b-%d")
 
 
 def get_download_folder():

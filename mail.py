@@ -12,6 +12,7 @@ from email.header import decode_header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.mime.base import MIMEBase
+from email.utils import formatdate
 
 from utils import print_error, print_info
 
@@ -171,7 +172,7 @@ def get_email(connection, email_id, label="INBOX"):
 
     connection.select(without_spaces)
     
-    result, data = connection.fetch(email_id, "RFC822")
+    result, data = connection.fetch(email_id, "(BODY.PEEK[])")
 
     if result != "OK":
         return None
@@ -331,6 +332,7 @@ def send_email(connection, to, subject, body, reply_to=None, parents="", attachm
         message["From"] = connection.user
         message["To"] = to
         message["Subject"] = subject
+        message["Date"] = formatdate(localtime=True)
 
         if cc:
             message["Cc"] = cc

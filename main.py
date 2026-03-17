@@ -32,6 +32,10 @@ Available commands:
     archive <email_id>           -> Archive an email
     settings                     -> View your settings
     setting <name> <value>       -> Change a specific setting
+    accounts                     -> List saved accounts
+    addaccount                   -> Add a new account
+    switchaccount <email>        -> Switch to a different account
+    removeaccount <email>        -> Remove an account
     help                         -> Show this help message
     exit, quit                   -> Exit the application
     """)
@@ -92,6 +96,8 @@ def execute_command(command, args):
     global current_label
     global current_emails
     global current_page, total_pages
+    global connection
+    global default_labels
     
     if command == "exit" or command == "quit":
         clear()
@@ -180,7 +186,8 @@ def execute_command(command, args):
                 
                 thread = [email_data]
             
-            mail.mark_as_read(connection, str(email_id), resolve_label(email_id))
+            if settings_vals.get("auto_mark_read", True):
+                mail.mark_as_read(connection, str(email_id), resolve_label(email_id))
 
             current_emails = thread
 
@@ -514,20 +521,35 @@ To: {email_data["to"]}\n\n
 
     
     elif command == "setting":
-        if len(args) < 2:
+        if len(args) < 1:
             print_error("Usage: setting <name> <value>")
             return True
         
         setting_name = args[0]
         new_value = " ".join(args[1:]).strip('"').strip("'")
 
+        default = settings.default_settings.get(setting_name)
+        if len(args) == 1:
+            if isinstance(default, int) or isinstance(default, bool):
+                print_error(f"Usage: setting {setting_name} <value>")
+                return True
+            
         if setting_name not in settings_vals:
             print_error(f"Unknown setting: {setting_name}")
             return True
 
         settingg = settings.default_settings.get(setting_name)
+        current_value = settings_vals.get(setting_name)
+
         try:
-            if isinstance(settingg, int):
+            if isinstance(settingg, bool) or isinstance(current_value, bool):
+                if new_value.lower() == "true":
+                    value = True
+                elif new_value.lower() == "false":
+                    value = False
+                else:
+                    raise ValueError("Invalid boolean value")
+            elif isinstance(settingg, int):
                 value = int(new_value)
             else:
                 value = new_value
@@ -541,6 +563,95 @@ To: {email_data["to"]}\n\n
         print_success(f"Setting '{setting_name}' updated to '{value}'.")
 
 
+    elif command == "accounts":
+        clear()
+
+        ui.print_accounts(auth.list_accounts(), auth.load_account())
+
+
+    elif command == "addaccount":
+        clear()
+
+        email, password = auth.add_account()
+        if email and password:
+            print_success(f"Account {email} added to keychain.")
+        
+    
+    elif command == "switchaccount":
+        if len(args) != 1:
+            print_error("Usage: switchaccount <email>")
+            return True
+        
+        email = args[0]
+        if email not in auth.list_accounts():
+            print_error(f"No account found for {email}")
+            return True
+        
+        clear()
+
+        password = auth.get_password(email)
+        try:
+            mail.disconnect(connection)
+            connection = mail.connect(email, password)
+            auth.active(email)
+            
+            current_labels = mail.get_labels(connection)
+            default_labels = mail.get_default_labels(connection)
+            current_label = "INBOX"
+            current_page = 1
+
+            print_success(f"Switched to {email}")
+            load_inbox()
+        
+        except Exception as e:
+            print_error(f"Failed switch: {str(e)}")
+            return True
+        
+
+    elif command == "removeaccount":
+        if len(args) != 1:
+            print_error("Usage: removeaccount <email>")
+            return True
+        
+        email = args[0]
+        if email not in auth.list_accounts():
+            print_error(f"No account found for {email}")
+            return True
+
+        clear()
+        
+        confirm = ui.confirm_remove_account(email)
+        if confirm:
+            auth.remove_account(email)
+            print_success(f"Account {email} removed.")
+
+            clear()
+
+            new = auth.load_account()
+            if new:
+                password = auth.get_password(new)
+                try:
+                    mail.disconnect(connection)
+                    connection = mail.connect(new, password)
+                    auth.active(new)
+
+                    current_labels = mail.get_labels(connection)
+                    default_labels = mail.get_default_labels(connection)
+                    current_label = "INBOX"
+                    current_page = 1
+
+                    print_success(f"Switched to {new}")
+                    load_inbox()
+
+                except Exception as e:
+                    print_error(f"Failed switch: {str(e)}")
+                    return True
+                    
+        else:
+            print_info("Aborted")
+
+
+
     else:
         print_error(f"Unknown command: {command}")
     
@@ -552,6 +663,7 @@ def main():
     global current_labels
     global default_labels
     global settings_vals
+    global current_label
 
     clear()
 
@@ -577,6 +689,19 @@ def main():
     
     current_labels = mail.get_labels(connection)
     default_labels = mail.get_default_labels(connection)
+
+    startup_label = settings_vals.get("default_label", "INBOX").strip()
+    if startup_label != "INBOX":
+        found = False
+        for label in current_labels:
+            if label["display"].lower() == startup_label.lower():
+                current_label = label["name"]
+                found = True
+                break
+        
+        if not found:
+            print_error(f"Default label '{startup_label}' not found. Loading INBOX")
+            current_label = "INBOX"
     
     load_inbox()
 
