@@ -312,14 +312,12 @@ def download_attachment(email_data, attachment_number, folder, label="INBOX"):
     name = attachment_data["filename"]
     content = attachment_data["part"]
 
-    pathh = os.path.join(folder, name)
-    if os.path.exists(pathh):
+    path = os.path.join(folder, name)
+    if os.path.exists(path):
         print_error("File already exists")
         return False
     
     os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, name)
-
     with open(path, "wb") as file:
         file.write(content)
 
@@ -404,6 +402,68 @@ def get_labels(connection):
 
     return labels
 
+
+def create_label(connection, name):
+    if " " in name:
+        name = f'"{name}"'
+    else:
+        name = name
+
+    connection.create(name)
+
+
+def delete_label(connection, name):
+    if " " in name:
+        name = f'"{name}"'
+    else:
+        name = name
+
+    connection.delete(name)
+
+
+def rename_label(connection, old_name, new_name):
+    if " " in old_name:
+        old_name = f'"{old_name}"'
+    else:
+        old_name = old_name
+
+    if " " in new_name:
+        new_name = f'"{new_name}"'
+    else:
+        new_name = new_name
+
+    connection.rename(old_name, new_name)
+
+
+def set_label(connection, email_id, name, label="INBOX"):
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    if " " in name:
+        name = f'"{name}"'
+    else:
+        name = name
+
+    connection.select(without_spaces)
+    connection.copy(email_id, name)
+
+
+def unset_label(connection, email_id, name, label="INBOX"):
+    if " " in label:
+        without_spaces = f'"{label}"'
+    else:
+        without_spaces = label
+
+    if " " in name:
+        name = f'"{name}"'
+    else:
+        name = name
+
+    connection.select(without_spaces)
+    connection.store(email_id, "-X-GM-LABELS", name)
+    connection.expunge()
 
 def mark_as_read(connection, email_id, label="INBOX"):
     if " " in label:

@@ -1,6 +1,5 @@
 import sys
 import os
-import getpass
 
 import auth
 import mail
@@ -9,35 +8,44 @@ import utils
 import settings
 from utils import print_info, print_error, print_success, clear
 
+demo_mode = "--demo" in sys.argv
+if demo_mode:
+    import demo
+
 
 def help_message():
     print("""
 Available commands:
-    inbox                        -> Fetch and display emails in the inbox
-    view <email_id>              -> View the full content of an email
-    open <email_id>              -> Open email in browser
-    download <email_id> <number> -> Download an attachment from an email
-    next                         -> View the next page
-    prev                         -> View the previous page
-    page <page_number>           -> Change to a specific page
-    write                        -> Compose and send a new email
-    reply <email_id>             -> Reply to an email
-    forward <email_id>           -> Forward an email
-    label <label>                -> Switch to a different label
-    search <query>               -> Search emails
-    star <email_id>              -> Star an email
-    unstar <email_id>            -> Unstar an email
-    unread <email_id>            -> Mark an email as unread
-    delete <email_id>            -> Delete an email
-    archive <email_id>           -> Archive an email
-    settings                     -> View your settings
-    setting <name> <value>       -> Change a specific setting
-    accounts                     -> List saved accounts
-    addaccount                   -> Add a new account
-    switchaccount <email>        -> Switch to a different account
-    removeaccount <email>        -> Remove an account
-    help                         -> Show this help message
-    exit, quit                   -> Exit the application
+    inbox                         -> Fetch and display emails in the inbox
+    view <email_id>               -> View the full content of an email
+    open <email_id>               -> Open email in browser
+    download <email_id> <number>  -> Download an attachment from an email
+    next                          -> View the next page
+    prev                          -> View the previous page
+    page <page_number>            -> Change to a specific page
+    write                         -> Compose and send a new email
+    reply <email_id>              -> Reply to an email
+    forward <email_id>            -> Forward an email
+    label <label>                 -> Switch to a different label
+    search <query>                -> Search emails
+    newlabel <name>               -> Create a new label
+    deletelabel <name>            -> Delete a label
+    renamelabel <old> <new>       -> Rename a label
+    setlabel <email_id> <label>   -> Apply a label to an email
+    unsetlabel <email_id> <label> -> Remove a label from an email
+    star <email_id>               -> Star an email
+    unstar <email_id>             -> Unstar an email
+    unread <email_id>             -> Mark an email as unread
+    delete <email_id>             -> Delete an email
+    archive <email_id>            -> Archive an email
+    settings                      -> View your settings
+    setting <name> <value>        -> Change a specific setting
+    accounts                      -> List saved accounts
+    addaccount                    -> Add a new account
+    switchaccount <email>         -> Switch to a different account
+    removeaccount <email>         -> Remove an account
+    help                          -> Show this help message
+    exit, quit                    -> Exit the application
     """)
 
 
@@ -419,6 +427,113 @@ To: {email_data["to"]}\n\n
             print_error(f"Error searching emails: {str(e)}")
 
 
+    elif command == "newlabel":
+        if len(args) < 1:
+            print_error("Usage: newlabel <name>")
+            return True
+        
+        name = " ".join(args)
+
+        try:
+            mail.create_label(connection, name)
+            current_labels = mail.get_labels(connection)
+            print_success(f"Label '{name}' created.")
+
+        except Exception as e:
+            print_error(f"Error creating label: {str(e)}")
+        
+    
+    elif command == "deletelabel":
+        if len(args) < 1:
+            print_error("Usage: deletelabel <name>")
+            return True
+        
+        name = " ".join(args)
+
+        try:
+            mail.delete_label(connection, name)
+            current_labels = mail.get_labels(connection)
+            print_success(f"Label '{name}' deleted.")
+
+        except Exception as e:
+            print_error(f"Error deleting label: {str(e)}")
+
+    
+    elif command == "renamelabel":
+        if len(args) < 2:
+            print_error("Usage: renamelabel <old_name> <new_name>")
+            return True
+        
+        command = " ".join(args)
+        parts = []
+        for p in command.split('"'):
+            if p.strip():
+                parts.append(p.strip())
+
+        old_name = parts[0]
+        new_name = parts[1]
+
+        try:
+            mail.rename_label(connection, old_name, new_name)
+            current_labels = mail.get_labels(connection)
+            print_success(f"Label '{old_name}' renamed to '{new_name}'")
+        
+        except Exception as e:
+            print_error(f"Error renaming label: {str(e)}")
+
+
+    elif command == "setlabel":
+        if len(args) < 2:
+            print_error("Usage: setlabel <email_id> <label>")
+            return True
+        
+        email_id = args[0]
+        label_name = " ".join(args[1:])
+
+        match = None
+        for label in current_labels:
+            if label["display"].lower() == label_name.lower():
+                match = label
+                break
+
+        if match is None:
+            print_error(f"Label '{label_name}' not found.")
+            return True
+
+        try:
+            mail.set_label(connection, str(email_id), label_name, resolve_label(email_id))
+            print_success(f"Label '{label_name}' set to the email.")
+
+        except Exception as e:
+            print_error(f"Error setting label: {str(e)}")
+
+
+    elif command == "unsetlabel":
+        if len(args) < 2:
+            print_error("Usage: unsetlabel <email_id> <label>")
+            return True
+        
+        email_id = args[0]
+        label_name = " ".join(args[1:])
+    
+        match = None
+        for label in current_labels:
+            if label["display"].lower() == label_name.lower():
+                match = label
+                break
+
+        if match is None:
+            print_error(f"Label '{label_name}' not found.")
+            return True
+
+        try:
+            mail.unset_label(connection, str(email_id), label_name, resolve_label(email_id))
+            print_success(f"Label '{label_name}' removed from the email.")
+
+        except Exception as e:
+            print_error(f"Error removing label: {str(e)}")
+
+
     elif command == "star":
         if len(args) != 1:
             print_error("Usage: star <email_id>")
@@ -666,24 +781,28 @@ def main():
     global current_label
 
     clear()
-
-    account = auth.load_account()
-    if not account:
-        email, password = auth.setup_account()
-        account = email
+    if demo_mode:
+        connection = mail.connect("", "")
+        print_success("Connected in demo mode.")
         
-        print_success(f"Account {email} saved to keychain.")
-    
     else:
-        password = auth.get_password(account)
+        account = auth.load_account()
+        if not account:
+            email, password = auth.setup_account()
+            account = email
+            
+            print_success(f"Account {email} saved to keychain.")
+        
+        else:
+            password = auth.get_password(account)
 
-    try:
-        connection = mail.connect(account, password)
-        print_success("Connected")
-    
-    except Exception as e:
-        print_error(f"Failed to connect: {str(e)}")
-        return
+        try:
+            connection = mail.connect(account, password)
+            print_success("Connected")
+        
+        except Exception as e:
+            print_error(f"Failed to connect: {str(e)}")
+            return
     
     settings_vals = settings.load_settings()
     
