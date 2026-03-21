@@ -6,6 +6,7 @@ import html2text
 import webbrowser
 import tempfile
 import re
+import time
 from email import encoders
 
 from email.header import decode_header
@@ -199,7 +200,7 @@ def get_email(connection, email_id, label="INBOX"):
             
             if type == "text/plain" and "attachment" not in disposition:
                 payload = part.get_payload(decode=True)
-                mail_body = payload.decode("utf-8", errors="replace")
+                mail_body = payload.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
             elif "attachment" in disposition:
                 filename = part.get_filename()
@@ -211,7 +212,7 @@ def get_email(connection, email_id, label="INBOX"):
         if message.get_content_type() == "text/html":
             html_body = payload.decode("utf-8", errors="replace")
         else:
-            mail_body = payload.decode("utf-8", errors="replace")
+            mail_body = payload.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
     if mail_body:
@@ -244,7 +245,9 @@ def get_email(connection, email_id, label="INBOX"):
         "date": get_local_date(message["Date"]),
         "body": body,
         "html_body": html_body,
-        "attachments": attachments
+        "attachments": attachments,
+        "cc": clean_mail(message["Cc"] or ""),
+        "bcc": clean_mail(message["Bcc"] or "")
     }
 
     return email_data
@@ -567,6 +570,34 @@ def archive_email(connection, email_id, label="INBOX", all_label=""): #! don't w
 
     connection.select(without_spaces)
     connection.copy(email_id, all_label)
+    connection.store(email_id, "+FLAGS", "\\Deleted")
+    connection.expunge()
+
+
+def save_draft(connection, to, subject, body, cc=None, bcc=None, draft_label="[Gmail]/Drafts"):
+    message = MIMEText(body or "", "plain")
+    message["From"] = connection.user
+    message["To"] = to or ""
+    message["Subject"] = subject or ""
+    message["Date"] = formatdate(localtime=True)
+    if cc:
+        message["Cc"] = cc
+    if bcc:
+        message["Bcc"] = bcc
+
+
+    draft_message = message.as_bytes()
+
+    connection.append(draft_label, "\\Draft", imaplib.Time2Internaldate(time.time()), draft_message)
+
+
+def delete_draft(connection, email_id, draft_label="[Gmail]/Drafts"):
+    if " " in draft_label:
+        without_spaces = f'"{draft_label}"'
+    else:
+        without_spaces = draft_label
+
+    connection.select(without_spaces)
     connection.store(email_id, "+FLAGS", "\\Deleted")
     connection.expunge()
 

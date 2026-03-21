@@ -26,6 +26,7 @@ Available commands:
     write                         -> Compose and send a new email
     reply <email_id>              -> Reply to an email
     forward <email_id>            -> Forward an email
+    edit <email_id>               -> Edit a draft email
     label <label>                 -> Switch to a different label
     search <query>                -> Search emails
     newlabel <name>               -> Create a new label
@@ -40,6 +41,8 @@ Available commands:
     archive <email_id>            -> Archive an email
     settings                      -> View your settings
     setting <name> <value>        -> Change a specific setting
+    alias [<alias> [<command>]]   -> Manage command aliases
+    unalias <alias>               -> Remove a command alias
     accounts                      -> List saved accounts
     addaccount                    -> Add a new account
     switchaccount <email>         -> Switch to a different account
@@ -95,6 +98,11 @@ def parse_command(input_command):
     
     command = parts[0].lower()
     args = parts[1:]
+
+    aliases = settings_vals.get("aliases", {})
+    if command in aliases:
+        full_command = aliases[command].strip().split()
+        command = full_command[0].lower()
 
     return command, args
 
@@ -298,8 +306,13 @@ def execute_command(command, args):
         clear()
         
         signature = settings_vals.get("signature")
-        to, cc, bcc, subject, body, attachments = ui.compose_editor(signature=signature)
+        to, cc, bcc, subject, body, attachments, is_draft = ui.compose_editor(signature=signature)
 
+        if is_draft:
+            mail.save_draft(connection, to, subject, body, cc=cc, bcc=bcc, draft_label=default_labels["drafts"])
+            print_success("Draft saved.")
+            return True
+        
         if to is None:
             clear()
             load_inbox()
@@ -338,8 +351,13 @@ def execute_command(command, args):
             reply_subject = f"Re: {email_data['subject']}"
 
             signature = settings_vals.get("signature", "")
-            to, cc, bcc, subject, body, attachments = ui.compose_editor(to=reply_to, subject=reply_subject, quote=email_data["body"], signature=signature)
+            to, cc, bcc, subject, body, attachments, is_draft = ui.compose_editor(to=reply_to, subject=reply_subject, quote=email_data["body"], signature=signature)
             
+            if is_draft:
+                mail.save_draft(connection, to, subject, body, cc=cc, bcc=bcc, draft_label=default_labels["drafts"])
+                print_success("Draft saved.")
+                return True
+
             if to is None:
                 clear()
                 load_inbox()
@@ -386,11 +404,11 @@ To: {email_data["to"]}\n\n
 """)
 
             signature = settings_vals.get("signature", "")
-            to, cc, bcc, subject, body, attachments = ui.compose_editor(subject=subject, quote=quote, signature=signature)
+            to, cc, bcc, subject, body, attachments, is_draft = ui.compose_editor(subject=subject, quote=quote, signature=signature)
 
-            if to is None:
-                clear()
-                load_inbox()
+            if is_draft:
+                mail.save_draft(connection, to, subject, body, cc=cc, bcc=bcc, draft_label=default_labels["drafts"])
+                print_success("Draft saved.")
                 return True
             
             clear()
@@ -405,6 +423,62 @@ To: {email_data["to"]}\n\n
             
         except Exception as e:
             print_error(f"Error forwarding email: {str(e)}")
+
+
+    elif command == "edit":
+        if len(args) != 1:
+            print_error("Usage: edit <email_id>")
+            return True
+        
+        try:
+            email_id = int(args[0])
+        except ValueError:
+            print_error("Email ID must be a number.")
+            return True
+        
+        try:
+            clear()
+
+            drafts_label = default_labels["drafts"]
+
+            draft = mail.get_email(connection, str(email_id), resolve_label(email_id))
+            if draft is None:
+                print_error(f"Draft with ID {email_id} not found.")
+                return True
+            
+            if resolve_label(email_id) != drafts_label:
+                print_error(f"Draft with ID {email_id} not found.")
+                return True
+            
+            to, cc, bcc, subject, body, attachments, is_draft = ui.compose_editor(to=draft["to"], cc=draft["cc"], bcc=draft["bcc"], subject=draft["subject"], body=draft["body"])
+            
+            mail.delete_draft(connection, str(email_id), drafts_label)
+
+            if is_draft:
+                mail.save_draft(connection, to, subject, body, cc=cc, bcc=bcc, draft_label=drafts_label)
+                print_success("Draft updated.")
+                return True
+            
+            if to is None:
+                clear()
+                load_inbox()
+                return True
+            
+            clear()
+
+            confirm = ui.confirm_send(to, cc, bcc, subject, body, attachments=attachments)
+            if not confirm:
+                mail.save_draft(connection, to, subject, body, cc=cc, bcc=bcc, draft_label=drafts_label)
+                print_info("Email discarded, draft updated.")
+            
+            else:
+                success = mail.send_email(connection, to, subject, body, attachments=attachments, cc=cc, bcc=bcc)
+                if success:
+                    print_success("Email sent!")
+
+        except Exception as e:
+            print_error(f"Error in draft: {str(e)}")
+            return True
 
 
     elif command == "search":
@@ -676,6 +750,53 @@ To: {email_data["to"]}\n\n
         settings_vals[setting_name] = value
         settings.save_settings(settings_vals)
         print_success(f"Setting '{setting_name}' updated to '{value}'.")
+
+
+    elif command == "alias":
+        if len(args) == 0:
+            clear()
+            ui.print_aliases(settings_vals.get("aliases", {}))
+            return True
+
+        elif len(args) == 1:
+            alias = args[0]
+            aliases = settings_vals.get("aliases", {})
+            if alias in aliases:
+                print_info(f"{alias} -> {aliases[alias]}")
+            else:
+                print_info(f"No alias found for '{alias}'.")
+            
+        elif len(args) >= 2:
+            alias = args[0]
+            command_alias = " ".join(args[1:])
+
+            if not settings_vals.get("aliases"):
+                settings_vals["aliases"] = {}
+            
+            settings_vals["aliases"][alias] = command_alias
+            settings.save_settings(settings_vals)
+            print_success(f"Alias '{alias}' created.")
+
+        else:
+            print_error("Usage: alias [<alias> [<command>]]")
+            return True
+        
+
+    elif command == "unalias":
+        if len(args) != 1:
+            print_error("Usage: unalias <alias>")
+            return True
+        
+        alias = args[0]
+        aliases = settings_vals.get("aliases", {})
+        if alias not in aliases:
+            print_error(f"No alias found for '{alias}'.")
+            return True
+        
+        del aliases[alias]
+        settings_vals["aliases"] = aliases
+        settings.save_settings(settings_vals)
+        print_success(f"Alias '{alias}' removed.")
 
 
     elif command == "accounts":

@@ -189,6 +189,8 @@ def get_email(connection, email_id, label="INBOX"):
         "subject": target["subject"],
         "from": target["from"],
         "to": target["to"],
+        "cc": target["cc"],
+        "bcc": target["bcc"],
         "date": target["date"],
         "body": target["body"],
         "html_body": target["html_body"],
@@ -280,6 +282,8 @@ def send_email(connection, to, subject, body, reply_to=None, parents="", attachm
         "id": new_id,
         "from": demo_adress,
         "to": to,
+        "cc": cc or "",
+        "bcc": bcc or "",
         "subject": subject,
         "date": formatdate(localtime=True),
         "flags": "\\Seen",
@@ -299,7 +303,7 @@ def send_email(connection, to, subject, body, reply_to=None, parents="", attachm
             for item in recipient.split(","):
                 to_list.append(item.strip())
 
-    if to == to_list[0]:
+    if demo_adress in to_list:
         received_id = str(1000 + len(store.get("INBOX", []) or []))
         received_email = dict(sent_email)
         received_email["id"] = received_id
@@ -400,6 +404,35 @@ def archive_email(connection, email_id, label="INBOX", all_label=""):
             removed = store.get(label, []).pop(item)
             store.setdefault(all_label, []).append(removed)
             return
+        
+
+def save_draft(connection, to, subject, body, cc=None, bcc=None, draft_label="[Gmail]/Drafts"):
+    new_id = str(2000 + len(store.get(draft_label, []) or []))
+    draft_message = {
+        "id": new_id,
+        "from": demo_adress,
+        "to": to or "",
+        "cc": cc or "",
+        "bcc": bcc or "",
+        "subject": subject or "",
+        "date": formatdate(localtime=True),
+        "flags": "\\Draft \\Seen",
+        "body": body or "",
+        "html_body": "",
+        "attachments": [],
+        "message_id": f"<draft-{new_id}@demo>",
+        "references": ""
+    }
+
+    store.setdefault(draft_label, []).append(draft_message)
+    flags[new_id] = set(["\\Draft", "\\Seen"])
+
+
+def delete_draft(connection, email_id, draft_label="[Gmail]/Drafts"):
+    for item, email in enumerate(store.get(draft_label, [])):
+        if email["id"] == email_id:
+            store.get(draft_label, []).pop(item)
+            return
 
 
 
@@ -425,3 +458,5 @@ mail.rename_label = rename_label
 mail.search_emails = search_emails
 mail.download_attachment = download_attachment
 mail.send_email = send_email
+mail.save_draft = save_draft
+mail.delete_draft = delete_draft

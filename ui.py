@@ -13,6 +13,7 @@ from prompt_toolkit.widgets import TextArea
 from prompt_toolkit.layout import Layout
 from prompt_toolkit.styles import Style
 from prompt_toolkit.application import Application
+from prompt_toolkit import prompt
 
 from utils import format_date
 
@@ -144,36 +145,28 @@ def print_email(mail):
     console.print("\n")
 
 
-def compose_editor(to="", subject="", quote="", signature=""):
+def compose_editor(to="", subject="", quote="", signature="", cc="", bcc="", body=""):
     console.print(Rule("New Email", style="cyan"))
     console.print()
 
     try:
-        if to:
-            console.print(f"To: {to}")
+        to = prompt("To: ", default=to or "").strip()
+        if not to:
+            console.print("\n[red]Recipient email is required.[/]")
+            return None, None, None, None, None, [], False
+        
+        cc = prompt("CC (leave blank if none): ", default=cc or "").strip()
+        bcc = prompt("BCC (leave blank if none): ", default=bcc or "").strip()
 
-        else:
-            to = console.input("To: ")
-            if not to:
-                console.print("[red]Recipient email is required.[/]")
-                return None, None, None, None, None, []
-        
-        cc = console.input("CC (leave blank if none): ")
-        bcc = console.input("BCC (leave blank if none): ")
-            
-        if subject:
-            console.print(f"Subject: {subject}")
-        
-        else: 
-            subject = console.input("Subject: ")
+        subject = prompt("Subject: ", default=subject or "").strip()
 
     except KeyboardInterrupt:
         console.print("\n[red]Email composition cancelled.[/]")
-        return None, None, None, None, None, []
+        return None, None, None, None, None, [], False
 
     console.print()
     console.print(Rule(style="dim"))
-    console.print("  [dim]Ctrl+S[/dim] [cyan]send[/cyan]    [dim]Ctrl+C[/dim] [cyan]cancel[/cyan]    [dim]Arrow keys[/dim] [cyan]move cursor[/cyan]")
+    console.print("  [dim]Ctrl+S[/dim] [cyan]send[/cyan]    [dim]Ctrl+C[/dim] [cyan]cancel / save draft[/cyan]    [dim]Arrow keys[/dim] [cyan]move cursor[/cyan]")
     console.print(Rule(style="dim"))
     console.print()
 
@@ -191,7 +184,7 @@ def compose_editor(to="", subject="", quote="", signature=""):
 
         precompiled_stuff.append(f"\n\n-----------------------------------------\n{quoted_text}")
 
-    initial_email = "".join(precompiled_stuff)
+    initial_email = (body or "") + "".join(precompiled_stuff)
 
     result = {"body": None, "cancelled": False}
 
@@ -214,6 +207,7 @@ def compose_editor(to="", subject="", quote="", signature=""):
 
     @keys.add("c-c")
     def cancel_email(event):
+        result["body"] = body_area.text
         result["cancelled"] = True
         event.app.exit()
 
@@ -235,8 +229,15 @@ def compose_editor(to="", subject="", quote="", signature=""):
     app.run()
 
     if result["cancelled"]:
-        console.print("\n[red]Cancelled.[/]")
-        return None, None, None, None, None, []
+        body_for_now = result["body"] or ""
+        console.print()
+        answer = console.input("Save as draft? ([green]Y[/]/[red]n[/]): ").strip().lower()
+        if answer == "y" or answer == "":
+            return to, cc, bcc, subject, body_for_now, [], True
+        
+        else:
+            console.print("\n[red]Cancelled.[/]")
+            return None, None, None, None, None, [], False
     
     body = result["body"]
     
@@ -253,7 +254,7 @@ def compose_editor(to="", subject="", quote="", signature=""):
         else:
             console.print(f"[red]File not found:[/] {path}")
 
-    return to, cc, bcc, subject, body, attachments
+    return to, cc, bcc, subject, body, attachments, False
 
 
 def confirm_send(to, cc, bcc, subject, body, attachments=None):
@@ -338,6 +339,21 @@ def print_settings(settings):
             table.add_row("default_label", value, "Label that will be opened by default on startup.")
     
     console.print(Panel(table, title="Settings", border_style="cyan"))
+
+
+def print_aliases(aliases):
+    if not aliases:
+        console.print(Panel("No aliases set up yet.", border_style="red"))
+        return
+    
+    table = Table(show_header=True, header_style="bold cyan", expand=True, padding=(0, 2))
+    table.add_column("Alias", style="cyan", no_wrap=True)
+    table.add_column("Command")
+    
+    for alias, command in aliases.items():
+        table.add_row(alias, command)
+    
+    console.print(Panel(table, title="Aliases", border_style="cyan"))
 
 
 def print_accounts(accounts, current_email):

@@ -8,7 +8,8 @@ default_settings = {
     "download_folder": os.path.join(os.path.expanduser("~"), "Downloads"),
     "signature": "",
     "auto_mark_read": True,
-    "default_label": "INBOX"
+    "default_label": "INBOX",
+    "aliases": {}
 }
 
 
@@ -23,6 +24,9 @@ def load_settings():
     
     merged = dict(default_settings)
     merged.update(loaded)
+    if not isinstance(merged.get("aliases"), dict):
+        merged["aliases"] = {}
+        
     return merged
 
 
