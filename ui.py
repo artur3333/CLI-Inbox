@@ -1,12 +1,11 @@
 import shutil
 import os
 
-from click import confirm
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
 from rich.rule import Rule
-from rich.text import Text
+from rich.markup import escape
 
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.widgets import TextArea
@@ -50,7 +49,9 @@ def print_inbox(emails, label="INBOX", labels=None, page=1, total_pages=1, is_se
         if "<" in from_header:
             from_header = from_header.split("<")[0].strip().strip('"')
 
-        subject_header = mail["subject"] or ""
+        from_header = escape(from_header.replace("\r", "").replace("\n", " ").strip())
+
+        subject_header = escape(mail["subject"] or "")
         subject_header = " ".join(subject_header.splitlines()).strip()
 
         date_header = format_date(mail["date"])
@@ -58,7 +59,7 @@ def print_inbox(emails, label="INBOX", labels=None, page=1, total_pages=1, is_se
         if "\\Flagged" in mail["flags"]:
             id = f"[yellow]{id}[/]"
             star = "[yellow]★[/]"
-            subject_header = f"[yellow]{subject_header}[/]"
+            subject_header = f"[yellow]{escape(subject_header)}[/]"
         else:
             star = " "
 

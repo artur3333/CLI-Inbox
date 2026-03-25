@@ -262,7 +262,7 @@ def get_thread(connection, email_id, label="INBOX", all_labels=""):
     connection.select(without_spaces)
     
     result, data = connection.fetch(email_id, "(X-GM-THRID)")
-    if result != "OK" or not data:
+    if result != "OK" or not data or data[0] is None or data[0][0] is None:
         return []
     
     if isinstance(data[0], tuple):
@@ -284,7 +284,7 @@ def get_thread(connection, email_id, label="INBOX", all_labels=""):
     connection.select(all_without_spaces)
 
     result, data = connection.search(None, f"X-GM-THRID {thread_id}")
-    if result != "OK" or not data:
+    if result != "OK" or not data or data[0] is None:
         return []
     
     ids = data[0].split()
@@ -337,9 +337,6 @@ def send_email(connection, to, subject, body, reply_to=None, parents="", attachm
 
         if cc:
             message["Cc"] = cc
-        
-        if bcc:
-            message["Bcc"] = bcc
 
         if reply_to:
             if not reply_to.startswith("<") and not reply_to.endswith(">"):
@@ -460,12 +457,46 @@ def unset_label(connection, email_id, name, label="INBOX"):
         without_spaces = label
 
     if " " in name:
-        name = f'"{name}"'
+        formatted_name = f'"{name}"'
     else:
-        name = name
+        formatted_name = name
+
+    if label == name:
+        connection.select(without_spaces)
+
+        message_id = None
+        result, data = connection.fetch(email_id, "(X-GM-MSGID)")
+        if result == "OK" and data is not None:
+            for item in data:
+                if isinstance(item, tuple) and item[0] is not None:
+                    if item[0] is not None:
+                        raw = item[0].decode()
+                    else:
+                        raw = ""
+
+                elif isinstance(item, bytes):
+                    raw = item.decode()
+
+                else:
+                    raw = ""
+
+                match = re.search(r"X-GM-MSGID\s+(\d+)", raw)
+                if match:
+                    message_id = match.group(1)
+                    break
+        
+        if message_id:
+            connection.select("INBOX")
+            result, data = connection.search(None, f"X-GM-MSGID {message_id}")
+            if result == "OK" and data is not None:
+                ids = data[0].split()
+                if ids:
+                    connection.store(ids[0], "-X-GM-LABELS", formatted_name)
+                    connection.expunge()
+                    return
 
     connection.select(without_spaces)
-    connection.store(email_id, "-X-GM-LABELS", name)
+    connection.store(email_id, "-X-GM-LABELS", formatted_name)
     connection.expunge()
 
 def mark_as_read(connection, email_id, label="INBOX"):
@@ -562,14 +593,13 @@ def delete_email(connection, email_id, label="INBOX", trash_label="trash"):
     connection.expunge()
 
 
-def archive_email(connection, email_id, label="INBOX", all_label=""): #! don't work for some reason...
+def archive_email(connection, email_id, label="INBOX", all_label=""):
     if " " in label:
         without_spaces = f'"{label}"'
     else:
         without_spaces = label
 
     connection.select(without_spaces)
-    connection.copy(email_id, all_label)
     connection.store(email_id, "+FLAGS", "\\Deleted")
     connection.expunge()
 
@@ -600,6 +630,29 @@ def delete_draft(connection, email_id, draft_label="[Gmail]/Drafts"):
     connection.select(without_spaces)
     connection.store(email_id, "+FLAGS", "\\Deleted")
     connection.expunge()
+
+
+def untrash_email(connection, email_id, trash_label="trash", inbox_label="INBOX", all_label=""):
+    if " " in trash_label:
+        without_spaces = f'"{trash_label}"'
+    else:
+        without_spaces = trash_label
+
+    result, _ = connection.select(without_spaces)
+    if result != "OK":
+        return False
+
+    result, data = connection.search(None, str(email_id))
+    if result != "OK" or not data or not data[0]:
+        return False
+
+    result, _ = connection.copy(email_id, inbox_label)
+    if result != "OK":
+        return False
+    
+    connection.store(email_id, "+FLAGS", "\\Deleted")
+    connection.expunge()
+    return True
 
 
 def open_in_browser(email_data):

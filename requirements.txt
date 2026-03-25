@@ -1,0 +1,4 @@
+html2text==2025.4.15
+keyring==25.7.0
+prompt_toolkit==3.0.48
+rich==13.7.1

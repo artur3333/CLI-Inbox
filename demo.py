@@ -1,7 +1,7 @@
 from datetime import datetime
 import copy
 import os
-from email.utils import formatdate
+from email.utils import formatdate, parsedate_to_datetime
 from datetime import timedelta
 
 import mail
@@ -138,7 +138,7 @@ def get_total_pages(connection, label="INBOX", emails_per_page=20):
 
 
 def get_inbox(connection, label="INBOX", page=1, emails_per_page=20):
-    all_emails = list(reversed(store.get(label, [])))
+    all_emails = sorted(store.get(label, []), key=lambda email: parsedate_to_datetime(email["date"]), reverse=True)
 
     total_pages = get_total_pages(connection, label, emails_per_page)
     page = max(1, min(page, total_pages))
@@ -167,16 +167,6 @@ def get_email(connection, email_id, label="INBOX"):
         if email["id"] == email_id:
             target = email
             break
-
-    if target is None:
-        for value in store.values():
-            for email in value:
-                if email["id"] == email_id:
-                    target = email
-                    break
-
-            if target is not None:
-                break
     
     if target is None:
         return None
@@ -189,8 +179,8 @@ def get_email(connection, email_id, label="INBOX"):
         "subject": target["subject"],
         "from": target["from"],
         "to": target["to"],
-        "cc": target["cc"],
-        "bcc": target["bcc"],
+        "cc": target.get("cc", ""),
+        "bcc": target.get("bcc", ""),
         "date": target["date"],
         "body": target["body"],
         "html_body": target["html_body"],
@@ -213,7 +203,7 @@ def get_thread(connection, email_id, label="INBOX", all_labels=""):
 
     seen = set()
     thread_emails_data = []
-    for value in store.values():
+    for label, value in store.items():
         for item in value:
             message_id = item["message_id"]
             references = item["references"]
@@ -231,7 +221,7 @@ def get_thread(connection, email_id, label="INBOX", all_labels=""):
 
                 seen.add(message_id)
 
-                data = get_email(connection, item["id"])
+                data = get_email(connection, item["id"], label)
                 if data:
                     thread_emails_data.append(data)
 
@@ -349,7 +339,7 @@ def set_label(connection, email_id, name, label="INBOX"):
 
 def unset_label(connection, email_id, name, label="INBOX"):
     filter = []
-    for email in store.get(label, []):
+    for email in store.get(name, []):
         if email["id"] != email_id:
             filter.append(email)
 
@@ -381,28 +371,74 @@ def search_emails(connection, query, label="INBOX"):
 
 def star_email(connection, email_id, label="INBOX"):
     flags.setdefault(email_id, set()).add("\\Flagged")
+    
+    already_starred = False
+    for email in store.get("[Gmail]/Starred", []):
+        if email["id"] == email_id:
+            already_starred = True
+            break
+
+    if not already_starred:
+        for email in store.values():
+            for item in email:
+                if item["id"] == email_id:
+                    store.setdefault("[Gmail]/Starred", []).append(item)
+                    return
 
 
 def unstar_email(connection, email_id, label="INBOX"):
     flags.setdefault(email_id, set()).discard("\\Flagged")
+
+    starred = []
+    for email in store.get("[Gmail]/Starred", []):
+        if email["id"] != email_id:
+            starred.append(email)
+        
+    store["[Gmail]/Starred"] = starred
 
 
 def mark_unread(connection, email_id, label="INBOX"):
     flags.setdefault(email_id, set()).discard("\\Seen")
 
 
-def delete_email(connection, email_id, label="INBOX", trash_label="trash"):
+def delete_email(connection, email_id, label="INBOX", trash_label="trash", all_label="[Gmail]/All Mail"):
     for item, email in enumerate(store.get(label, [])):
         if email["id"] == email_id:
             removed = store.get(label, []).pop(item)
             store.setdefault(trash_label, []).append(removed)
+            
+            all_mail = []
+            for email in store.get(all_label, []):
+                if email["id"] != email_id:
+                    all_mail.append(email)
+
+            store[all_label] = all_mail
             return
+        
+def untrash_email(connection, email_id, trash_label="[Gmail]/Trash", inbox_label="INBOX", all_label="[Gmail]/All Mail"):
+    for item, email in enumerate(store.get(trash_label, [])):
+        if email["id"] == email_id:
+            removed = store.get(trash_label, []).pop(item)
+            store.setdefault(inbox_label, []).append(removed)
+            
+            already_in_all = False
+            for email in store.get(all_label, []):
+                if email["id"] == email_id:
+                    already_in_all = True
+                    break
+
+            if not already_in_all:
+                store.setdefault(all_label, []).append(removed)
+
+            return True
+        
+    return False
+
 
 def archive_email(connection, email_id, label="INBOX", all_label=""):
     for item, email in enumerate(store.get(label, [])):
         if email["id"] == email_id:
-            removed = store.get(label, []).pop(item)
-            store.setdefault(all_label, []).append(removed)
+            store.get(label, []).pop(item)
             return
         
 
@@ -460,3 +496,4 @@ mail.download_attachment = download_attachment
 mail.send_email = send_email
 mail.save_draft = save_draft
 mail.delete_draft = delete_draft
+mail.untrash_email = untrash_email
