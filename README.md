@@ -15,6 +15,7 @@ A terminal-based Gmail client written in Python. Read, write, and manage your em
 - [Demo Mode](#demo-mode)
 - [Multi-Account Support](#multi-account-support)
 - [Settings and Aliases](#settings-and-aliases)
+- [Known Limitations](#known-limitations)
 - [AI Usage](#ai-usage)
 - [License](#license)
 
@@ -189,6 +190,15 @@ CLI-Inbox connects to Gmail using IMAP and SMTP. Since Google no longer allows s
     ```
     help
     ```
+    
+> **Important!**
+> 
+> Email IDs are assigned per label, meaning the same email has a different ID depending on which label you are currently viewing. Always switch to the relevant label first before running a command.
+>
+> Common cases:
+> - Untrash a deleted email: Switch to the label first `label <trash/bin_label_name>` then use the ID shown there: `untrash <id>`
+> - Edit a draft: Switch to the label first `label <drafts_label_name>` then use the ID shown there: `edit <id>`
+> - Act on a sent email (star, forward, etc.): Switch to the label first `label <sent_mail_label_name>` then use the ID shown there
 
 ## Demo Mode
 
@@ -237,6 +247,10 @@ unalias <alias>              # Remove an alias
 ```
 
 Aliases are saved to `~/.cli_inbox_settings.json` and persist between sessions.
+
+## Known Limitations
+### Slow fetch on large inboxes
+If your Gmail account has a large number of emails, the email fetch can be very slow. This is a current limitation of how emails are retrieved over IMAP and is not yet optimized :(
 
 ## AI Usage
 This project was developed with selective use of AI assistance. Most of the implementation was done independently, with AI mainly used for:
